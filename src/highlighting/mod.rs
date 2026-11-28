@@ -65,10 +65,10 @@ pub struct StaticStyle {
     pub background_color: Option<String>,
 
     /// `true` if the text should be shown in bold
-    pub bold: bool,
+    pub bold: Option<bool>,
 
     /// `true` if the text should be shown underlined
-    pub underline: bool,
+    pub underline: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -128,7 +128,7 @@ fn resolve_static_style(scope: &str, theme: &Theme) -> Option<StaticStyle> {
     let fg = style.foreground.map(|c| c.to_ansi_color());
     let bg = style.background.map(|c| c.to_ansi_color());
 
-    if fg.is_none() && bg.is_none() && !style.bold && !style.underline {
+    if fg.is_none() && bg.is_none() && style.bold.is_none() && style.underline.is_none() {
         None
     } else {
         Some(StaticStyle {

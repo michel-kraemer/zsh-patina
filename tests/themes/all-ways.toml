@@ -29,3 +29,5 @@
 "v" = { foreground = "1", background = "#f00", bold = true, underline = true }
 "w" = { foreground = "red", background = "1", bold = true, underline = true }
 "x" = { foreground = "#f00", background = 1, bold = true, underline = true }
+
+"y" = { bold = false, underline = false }

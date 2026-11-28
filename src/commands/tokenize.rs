@@ -83,10 +83,14 @@ pub fn tokenize(config: &Config, input_file: &Option<String>) -> Result<()> {
                 if let Some(bg) = &style.background {
                     color_spec.set_bg(Some(bg.into()));
                 }
-                if style.bold {
+                if let Some(bold) = style.bold
+                    && bold
+                {
                     color_spec.set_bold(true);
                 }
-                if style.underline {
+                if let Some(underline) = style.underline
+                    && underline
+                {
                     color_spec.set_underline(true);
                 }
                 color_spec

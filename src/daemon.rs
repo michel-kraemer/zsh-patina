@@ -251,13 +251,17 @@ fn format_static_style(style: &StaticStyle) -> String {
         result.push_str("bg=");
         result.push_str(bg);
     }
-    if style.bold {
+    if let Some(bold) = style.bold
+        && bold
+    {
         if !result.is_empty() {
             result.push(',');
         }
         result.push_str("bold");
     }
-    if style.underline {
+    if let Some(underline) = style.underline
+        && underline
+    {
         if !result.is_empty() {
             result.push(',');
         }

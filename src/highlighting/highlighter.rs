@@ -95,8 +95,8 @@ fn mix_static_styles(base: &StaticStyle, mixin: &StaticStyle) -> StaticStyle {
             .background_color
             .clone()
             .or_else(|| base.background_color.clone()),
-        bold: mixin.bold || base.bold,
-        underline: mixin.underline || base.underline,
+        bold: mixin.bold.or(base.bold),
+        underline: mixin.underline.or(base.underline),
     }
 }
 
@@ -2359,8 +2359,8 @@ pub mod tests {
         end: usize,
         fg: Option<&str>,
         bg: Option<&str>,
-        bold: bool,
-        underline: bool,
+        bold: Option<bool>,
+        underline: Option<bool>,
     ) -> Span {
         Span {
             start,
@@ -2383,20 +2383,20 @@ pub mod tests {
     /// No mixins: base spans are returned as-is
     #[test]
     fn mix_spans_no_mixins() {
-        let base = vec![static_span_with(0, 5, Some("red"), None, false, false)];
+        let base = vec![static_span_with(0, 5, Some("red"), None, None, None)];
         assert_eq!(mix_spans(base.clone(), vec![]), base);
     }
 
     /// A mixin that doesn't overlap any base span is still kept
     #[test]
     fn mix_spans_non_overlapping_mixin_kept() {
-        let base = vec![static_span_with(0, 3, Some("red"), None, false, false)];
-        let mixins = vec![static_span_with(5, 8, Some("blue"), None, false, false)];
+        let base = vec![static_span_with(0, 3, Some("red"), None, None, None)];
+        let mixins = vec![static_span_with(5, 8, Some("blue"), None, None, None)];
         assert_eq!(
             mix_spans(base, mixins),
             vec![
-                static_span_with(0, 3, Some("red"), None, false, false),
-                static_span_with(5, 8, Some("blue"), None, false, false),
+                static_span_with(0, 3, Some("red"), None, None, None),
+                static_span_with(5, 8, Some("blue"), None, None, None),
             ]
         );
     }
@@ -2404,26 +2404,26 @@ pub mod tests {
     /// A mixin that fully covers a base span: the entire base is overridden
     #[test]
     fn mix_spans_mixin_fully_covers_base() {
-        let base = vec![static_span_with(2, 6, Some("red"), None, false, false)];
-        let mixins = vec![static_span_with(2, 6, Some("blue"), None, true, false)];
+        let base = vec![static_span_with(2, 6, Some("red"), None, None, None)];
+        let mixins = vec![static_span_with(2, 6, Some("blue"), None, Some(true), None)];
         assert_eq!(
             mix_spans(base, mixins),
-            vec![static_span_with(2, 6, Some("blue"), None, true, false)]
+            vec![static_span_with(2, 6, Some("blue"), None, Some(true), None)]
         );
     }
 
     /// A mixin that partially overlaps the start of a base span
     #[test]
     fn mix_spans_mixin_overlaps_start() {
-        let base = vec![static_span_with(2, 8, Some("red"), None, false, false)];
-        let mixins = vec![static_span_with(0, 4, Some("blue"), None, false, false)];
+        let base = vec![static_span_with(2, 8, Some("red"), None, None, None)];
+        let mixins = vec![static_span_with(0, 4, Some("blue"), None, None, None)];
         assert_eq!(
             mix_spans(base, mixins),
             vec![
                 // mixin before base + intersection merged (same style)
-                static_span_with(0, 4, Some("blue"), None, false, false),
+                static_span_with(0, 4, Some("blue"), None, None, None),
                 // remainder of base (4..8)
-                static_span_with(4, 8, Some("red"), None, false, false),
+                static_span_with(4, 8, Some("red"), None, None, None),
             ]
         );
     }
@@ -2431,15 +2431,15 @@ pub mod tests {
     /// A mixin that partially overlaps the end of a base span
     #[test]
     fn mix_spans_mixin_overlaps_end() {
-        let base = vec![static_span_with(0, 5, Some("red"), None, false, false)];
-        let mixins = vec![static_span_with(3, 8, Some("blue"), None, false, false)];
+        let base = vec![static_span_with(0, 5, Some("red"), None, None, None)];
+        let mixins = vec![static_span_with(3, 8, Some("blue"), None, None, None)];
         assert_eq!(
             mix_spans(base, mixins),
             vec![
                 // base before overlap (0..3)
-                static_span_with(0, 3, Some("red"), None, false, false),
+                static_span_with(0, 3, Some("red"), None, None, None),
                 // intersection + mixin after base merged (same style)
-                static_span_with(3, 8, Some("blue"), None, false, false),
+                static_span_with(3, 8, Some("blue"), None, None, None),
             ]
         );
     }
@@ -2452,19 +2452,26 @@ pub mod tests {
             10,
             Some("red"),
             Some("white"),
-            false,
-            false,
+            None,
+            None,
         )];
-        let mixins = vec![static_span_with(3, 7, None, Some("black"), true, false)];
+        let mixins = vec![static_span_with(
+            3,
+            7,
+            None,
+            Some("black"),
+            Some(true),
+            None,
+        )];
         assert_eq!(
             mix_spans(base, mixins),
             vec![
                 // base before overlap
-                static_span_with(0, 3, Some("red"), Some("white"), false, false),
+                static_span_with(0, 3, Some("red"), Some("white"), None, None),
                 // intersection: mixin bg overrides, mixin bold overrides, base fg kept (mixin fg is None)
-                static_span_with(3, 7, Some("red"), Some("black"), true, false),
+                static_span_with(3, 7, Some("red"), Some("black"), Some(true), None),
                 // base after overlap
-                static_span_with(7, 10, Some("red"), Some("white"), false, false),
+                static_span_with(7, 10, Some("red"), Some("white"), None, None),
             ]
         );
     }
@@ -2472,19 +2479,19 @@ pub mod tests {
     /// Multiple mixins overlapping a single base span
     #[test]
     fn mix_spans_multiple_mixins_one_base() {
-        let base = vec![static_span_with(0, 10, Some("red"), None, false, false)];
+        let base = vec![static_span_with(0, 10, Some("red"), None, None, None)];
         let mixins = vec![
-            static_span_with(1, 3, Some("green"), None, false, false),
-            static_span_with(5, 7, Some("blue"), None, false, false),
+            static_span_with(1, 3, Some("green"), None, None, None),
+            static_span_with(5, 7, Some("blue"), None, None, None),
         ];
         assert_eq!(
             mix_spans(base, mixins),
             vec![
-                static_span_with(0, 1, Some("red"), None, false, false),
-                static_span_with(1, 3, Some("green"), None, false, false),
-                static_span_with(3, 5, Some("red"), None, false, false),
-                static_span_with(5, 7, Some("blue"), None, false, false),
-                static_span_with(7, 10, Some("red"), None, false, false),
+                static_span_with(0, 1, Some("red"), None, None, None),
+                static_span_with(1, 3, Some("green"), None, None, None),
+                static_span_with(3, 5, Some("red"), None, None, None),
+                static_span_with(5, 7, Some("blue"), None, None, None),
+                static_span_with(7, 10, Some("red"), None, None, None),
             ]
         );
     }
@@ -2497,16 +2504,38 @@ pub mod tests {
             4,
             Some("red"),
             Some("white"),
-            true,
-            false,
+            Some(true),
+            None,
         )];
-        let mixins = vec![static_span_with(0, 4, None, Some("black"), false, true)];
+        let mixins = vec![static_span_with(
+            0,
+            4,
+            None,
+            Some("black"),
+            None,
+            Some(true),
+        )];
         assert_eq!(
             mix_spans(base, mixins),
-            vec![
-                // fg: base (mixin is None), bg: mixin, bold: base (mixin is false), underline: mixin (true)
-                static_span_with(0, 4, Some("red"), Some("black"), true, true),
-            ]
+            vec![static_span_with(
+                0,
+                4,
+                Some("red"),
+                Some("black"),
+                Some(true),
+                Some(true)
+            ),]
+        );
+    }
+
+    /// Explicit false values in the mixin disable attributes from the base style
+    #[test]
+    fn mix_spans_style_merge_false_overrides_true() {
+        let base = vec![static_span_with(0, 4, None, None, Some(true), Some(true))];
+        let mixins = vec![static_span_with(0, 4, None, None, Some(false), Some(false))];
+        assert_eq!(
+            mix_spans(base, mixins),
+            vec![static_span_with(0, 4, None, None, Some(false), Some(false))]
         );
     }
 
@@ -2514,16 +2543,16 @@ pub mod tests {
     #[test]
     fn mix_spans_mixin_between_bases() {
         let base = vec![
-            static_span_with(0, 3, Some("red"), None, false, false),
-            static_span_with(7, 10, Some("green"), None, false, false),
+            static_span_with(0, 3, Some("red"), None, None, None),
+            static_span_with(7, 10, Some("green"), None, None, None),
         ];
-        let mixins = vec![static_span_with(4, 6, Some("blue"), None, false, false)];
+        let mixins = vec![static_span_with(4, 6, Some("blue"), None, None, None)];
         assert_eq!(
             mix_spans(base, mixins),
             vec![
-                static_span_with(0, 3, Some("red"), None, false, false),
-                static_span_with(4, 6, Some("blue"), None, false, false),
-                static_span_with(7, 10, Some("green"), None, false, false),
+                static_span_with(0, 3, Some("red"), None, None, None),
+                static_span_with(4, 6, Some("blue"), None, None, None),
+                static_span_with(7, 10, Some("green"), None, None, None),
             ]
         );
     }
@@ -2532,19 +2561,19 @@ pub mod tests {
     #[test]
     fn mix_spans_mixin_spans_two_bases() {
         let base = vec![
-            static_span_with(0, 4, Some("red"), None, false, false),
-            static_span_with(6, 10, Some("green"), None, false, false),
+            static_span_with(0, 4, Some("red"), None, None, None),
+            static_span_with(6, 10, Some("green"), None, None, None),
         ];
-        let mixins = vec![static_span_with(2, 8, Some("blue"), None, false, false)];
+        let mixins = vec![static_span_with(2, 8, Some("blue"), None, None, None)];
         assert_eq!(
             mix_spans(base, mixins),
             vec![
                 // base[0] before overlap
-                static_span_with(0, 2, Some("red"), None, false, false),
+                static_span_with(0, 2, Some("red"), None, None, None),
                 // base[0] ∩ mixin + gap + base[1] ∩ mixin merged (same style)
-                static_span_with(2, 8, Some("blue"), None, false, false),
+                static_span_with(2, 8, Some("blue"), None, None, None),
                 // base[1] after overlap
-                static_span_with(8, 10, Some("green"), None, false, false),
+                static_span_with(8, 10, Some("green"), None, None, None),
             ]
         );
     }
@@ -2553,8 +2582,8 @@ pub mod tests {
     #[test]
     fn mix_spans_no_base() {
         let mixins = vec![
-            static_span_with(0, 3, Some("blue"), None, false, false),
-            static_span_with(5, 8, Some("green"), None, false, false),
+            static_span_with(0, 3, Some("blue"), None, None, None),
+            static_span_with(5, 8, Some("green"), None, None, None),
         ];
         assert_eq!(mix_spans(vec![], mixins.clone()), mixins,);
     }

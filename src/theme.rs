@@ -105,8 +105,8 @@ pub struct ThemeMetadata {
 pub struct Style {
     pub foreground: Option<Color>,
     pub background: Option<Color>,
-    pub bold: bool,
-    pub underline: bool,
+    pub bold: Option<bool>,
+    pub underline: Option<bool>,
 }
 
 impl<'de> Deserialize<'de> for Style {
@@ -154,10 +154,8 @@ impl<'de> Deserialize<'de> for Style {
                 struct Helper {
                     foreground: Option<Color>,
                     background: Option<Color>,
-                    #[serde(default)]
-                    bold: bool,
-                    #[serde(default)]
-                    underline: bool,
+                    bold: Option<bool>,
+                    underline: Option<bool>,
                 }
 
                 let h = Helper::deserialize(MapAccessDeserializer::new(map))?;
@@ -541,7 +539,7 @@ mod tests {
             Some(Color::Ansi256(1))
         );
         assert_eq!(theme.resolve("q").unwrap().background, Some(Color::Red));
-        assert!(theme.resolve("q").unwrap().bold);
+        assert_eq!(theme.resolve("q").unwrap().bold, Some(true));
         assert_eq!(
             theme.resolve("r").unwrap().foreground,
             Some(Color::Ansi256(1))
@@ -550,13 +548,13 @@ mod tests {
             theme.resolve("r").unwrap().background,
             Some(Color::Rgb(255, 0, 0))
         );
-        assert!(theme.resolve("r").unwrap().bold);
+        assert_eq!(theme.resolve("r").unwrap().bold, Some(true));
         assert_eq!(theme.resolve("s").unwrap().foreground, Some(Color::Red));
         assert_eq!(
             theme.resolve("s").unwrap().background,
             Some(Color::Ansi256(1))
         );
-        assert!(theme.resolve("s").unwrap().bold);
+        assert_eq!(theme.resolve("s").unwrap().bold, Some(true));
         assert_eq!(
             theme.resolve("t").unwrap().foreground,
             Some(Color::Rgb(255, 0, 0))
@@ -565,7 +563,7 @@ mod tests {
             theme.resolve("t").unwrap().background,
             Some(Color::Ansi256(1))
         );
-        assert!(theme.resolve("t").unwrap().bold);
+        assert_eq!(theme.resolve("t").unwrap().bold, Some(true));
 
         // + bold + underline
         assert_eq!(
@@ -573,8 +571,8 @@ mod tests {
             Some(Color::Ansi256(1))
         );
         assert_eq!(theme.resolve("u").unwrap().background, Some(Color::Red));
-        assert!(theme.resolve("u").unwrap().bold);
-        assert!(theme.resolve("u").unwrap().underline);
+        assert_eq!(theme.resolve("u").unwrap().bold, Some(true));
+        assert_eq!(theme.resolve("u").unwrap().underline, Some(true));
         assert_eq!(
             theme.resolve("v").unwrap().foreground,
             Some(Color::Ansi256(1))
@@ -583,15 +581,15 @@ mod tests {
             theme.resolve("v").unwrap().background,
             Some(Color::Rgb(255, 0, 0))
         );
-        assert!(theme.resolve("v").unwrap().bold);
-        assert!(theme.resolve("v").unwrap().underline);
+        assert_eq!(theme.resolve("v").unwrap().bold, Some(true));
+        assert_eq!(theme.resolve("v").unwrap().underline, Some(true));
         assert_eq!(theme.resolve("w").unwrap().foreground, Some(Color::Red));
         assert_eq!(
             theme.resolve("w").unwrap().background,
             Some(Color::Ansi256(1))
         );
-        assert!(theme.resolve("w").unwrap().bold);
-        assert!(theme.resolve("w").unwrap().underline);
+        assert_eq!(theme.resolve("w").unwrap().bold, Some(true));
+        assert_eq!(theme.resolve("w").unwrap().underline, Some(true));
         assert_eq!(
             theme.resolve("x").unwrap().foreground,
             Some(Color::Rgb(255, 0, 0))
@@ -600,7 +598,11 @@ mod tests {
             theme.resolve("x").unwrap().background,
             Some(Color::Ansi256(1))
         );
-        assert!(theme.resolve("x").unwrap().bold);
-        assert!(theme.resolve("x").unwrap().underline);
+        assert_eq!(theme.resolve("x").unwrap().bold, Some(true));
+        assert_eq!(theme.resolve("x").unwrap().underline, Some(true));
+
+        // explicitly disabled attributes
+        assert_eq!(theme.resolve("y").unwrap().bold, Some(false));
+        assert_eq!(theme.resolve("y").unwrap().underline, Some(false));
     }
 }

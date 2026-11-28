@@ -21,10 +21,14 @@ fn style_to_color_spec(style: Style) -> ColorSpec {
     if let Some(bg) = &style.background {
         color_spec.set_bg(Some(bg.into()));
     }
-    if style.bold {
+    if let Some(bold) = style.bold
+        && bold
+    {
         color_spec.set_bold(true);
     }
-    if style.underline {
+    if let Some(underline) = style.underline
+        && underline
+    {
         color_spec.set_underline(true);
     }
     color_spec
@@ -62,10 +66,14 @@ where
                 if let Some(bg) = &static_style.background_color {
                     color_spec.set_bg(Some(TermColor::from(Color::try_from(bg.as_str())?)));
                 }
-                if static_style.bold {
+                if let Some(bold) = static_style.bold
+                    && bold
+                {
                     color_spec.set_bold(true);
                 }
-                if static_style.underline {
+                if let Some(underline) = static_style.underline
+                    && underline
+                {
                     color_spec.set_underline(true);
                 }
                 color_spec
