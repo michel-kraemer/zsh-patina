@@ -1,0 +1,30 @@
+[[highlighting.regex]]
+# Use single quotes (TOML literal strings), so that backslashes don't have to be
+# escaped.
+pattern = '\brm\s+-(rf|fr)\b'
+foreground = "red"
+bold = true
+
+[[highlighting.regex]]
+# Make every number word look like a single-quoted string but change its
+# background color to yellow.
+pattern = '\b[0-9]+\b'
+base_scope = "string.quoted.single.shell"
+background = "yellow"
+
+[[highlighting.regex]]
+# Highlight only the domain name of an HTTP(S) URL.
+pattern = 'https?://([-a-zA-Z0-9@:%._+~#=]+)'
+captures.1 = { foreground = "white", background = "red", bold = true }
+
+[[highlighting.regex]]
+# Make an HTTP(S) URL look like a double-quoted string, but underline it and
+# assign different colors to the protocol and the domain. Note that the red
+# background and the bold highlighting will be inherited from the regular
+# expression above (because it matches the same pattern), but the foreground
+# color of the domain name will be overwritten with #0000ff.
+pattern = '(?P<protocol>https?)://(?P<domain>[-a-zA-Z0-9@:%._+~#=]+)'
+base_scope = "string.quoted.double.shell"
+underline = true
+captures.protocol = { foreground = "yellow" }
+captures.domain = { foreground = "#0000ff" }

@@ -1,0 +1,3 @@
+[[highlighting.regex]]
+pattern = 'some_(pattern)'
+captures.foobar = { foreground = "red" }

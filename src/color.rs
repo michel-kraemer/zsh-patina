@@ -1,7 +1,7 @@
 use std::fmt::Formatter;
 
 use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Deserializer, de::Visitor};
+use serde::{Deserialize, Deserializer, Serialize, de::Visitor};
 use termcolor::Color as TermColor;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -41,6 +41,15 @@ fn from_hex(s: &str) -> Result<Color> {
 
 fn to_hex(r: u8, g: u8, b: u8) -> String {
     format!("#{:0>2x}{:0>2x}{:0>2x}", r, g, b)
+}
+
+impl Serialize for Color {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&self.to_ansi_color())
+    }
 }
 
 impl TryFrom<&str> for Color {
