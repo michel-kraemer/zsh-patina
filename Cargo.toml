@@ -27,6 +27,7 @@ clap_complete = "4.6.11"
 close_fds = "0.3.2"
 dirs = "7.0.0"
 env_logger = { version = "0.11.11", default-features = false, features = ["humantime"]}
+fancy-regex = { version = "0", default-features = false } # use the same version and features as syntect
 figment = { version = "0.10.19", features = ["toml"] }
 libc = "0.2.191"
 log = "0.4.35"

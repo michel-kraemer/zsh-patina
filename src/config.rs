@@ -1,13 +1,17 @@
-use std::{env, fs::DirBuilder, os::unix::fs::DirBuilderExt, path::PathBuf, time::Duration};
+use std::{
+    env, fs::DirBuilder, os::unix::fs::DirBuilderExt, path::PathBuf, sync::OnceLock, time::Duration,
+};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
+use fancy_regex::{Regex, RegexBuilder};
+use rustc_hash::FxHashMap;
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
     de::{MapAccess, Visitor, value::MapAccessDeserializer},
     ser::SerializeMap,
 };
 
-use crate::theme::ThemeSource;
+use crate::{color::Color, theme::ThemeSource};
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -83,13 +87,19 @@ pub struct HighlightingConfig {
     )]
     pub timeout: Duration,
 
-    /// A list of custom precommands to recognise in addition to the built-in
+    /// A list of custom precommands to recognize in addition to the built-in
     /// ones (`sudo`, `env`, `nohup`, `nice`, and others). Each entry describes
     /// the precommand's name, the mode used to highlight what follows, and the
     /// options it accepts. Defaults to an empty list.
     ///
     /// See [`PrecommandConfig`] for details and a configuration example.
     pub precommands: Vec<PrecommandConfig>,
+
+    /// Custom highlighting based on regular expressions that overrides
+    /// zsh-patina's default highlighting.
+    ///
+    /// See [`RegexConfig`] for details and a configuration example.
+    pub regex: Vec<RegexConfig>,
 }
 
 fn serialize_duration_ms<S: Serializer>(duration: &Duration, s: S) -> Result<S::Ok, S::Error> {
@@ -110,6 +120,7 @@ impl Default for HighlightingConfig {
             max_line_length: 20000,
             timeout: Duration::from_millis(500),
             precommands: Vec::new(),
+            regex: Vec::new(),
         }
     }
 }
@@ -381,24 +392,153 @@ pub struct PrecommandConfig {
     pub options: Vec<PrecommandOption>,
 }
 
+/// Configures a regular expression that can be used to highlight parts of a
+/// command line based on a pattern.
+///
+/// Regular expressions can be added to the `regex` list in the `[highlighting]`
+/// section of the configuration file. zsh-patina supports the [Oniguruma regex
+/// syntax](https://github.com/kkos/oniguruma/blob/master/doc/RE), which
+/// contains advanced features such as look-around and backtracking.
+///
+/// Examples:
+///
+/// ```toml
+#[doc = include_str!("../tests/config/regex.toml")]
+/// ```
+///
+/// Note that highlighting applied line by line and `^` and `$` refer to the
+/// start and end of each individual line in a multi-line command.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegexConfig {
+    /// The regular expression
+    pub pattern: String,
+
+    /// The compiled regular expression
+    #[serde(skip)]
+    regex: OnceLock<Regex>,
+
+    /// Styling for the whole match
+    #[serde(flatten)]
+    pub capture0: RegexCaptureConfig,
+
+    /// Styling for individual capture groups
+    ///
+    /// Capture group styles are mixed into the styling for the whole match.
+    /// Every attribute you specify in a capture group overwrites the attribute
+    /// with the same name in the style for the whole match, and every
+    /// attribute you leave out stays unchanged.
+    #[serde(default)]
+    pub captures: FxHashMap<RegexCaptureRef, RegexCaptureConfig>,
+}
+
+impl RegexConfig {
+    /// Returns the compiled regular expression
+    pub fn regex(&self) -> Result<&Regex> {
+        if self.regex.get().is_none() {
+            let r = RegexBuilder::new(&self.pattern)
+                .oniguruma_mode(true)
+                .build()
+                .map_err(|e| {
+                    anyhow!(
+                        "Compiling regular expression `{}' failed with error: {e}",
+                        self.pattern
+                    )
+                })?;
+            let _ = self.regex.set(r);
+        }
+        Ok(self.regex.get().unwrap())
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub enum RegexCaptureRef {
+    /// A capture group name
+    GroupName(String),
+
+    /// A capture group index
+    Index(usize),
+}
+
+impl<'de> Deserialize<'de> for RegexCaptureRef {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct RegexCaptureRefVisitor;
+
+        impl<'de> Visitor<'de> for RegexCaptureRefVisitor {
+            type Value = RegexCaptureRef;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str(r#"a string or a number"#)
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(v.parse::<usize>()
+                    .map(RegexCaptureRef::Index)
+                    .unwrap_or_else(|_| RegexCaptureRef::GroupName(v.to_string())))
+            }
+        }
+
+        deserializer.deserialize_any(RegexCaptureRefVisitor)
+    }
+}
+
+impl Serialize for RegexCaptureRef {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            RegexCaptureRef::GroupName(n) => serializer.serialize_str(n),
+            RegexCaptureRef::Index(i) => serializer.serialize_u64(*i as u64),
+        }
+    }
+}
+
+/// Styling for individual capture groups of a regular expression
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegexCaptureConfig {
+    /// An optional name of a base scope from which to inherit highlighting
+    /// attributes
+    pub base_scope: Option<String>,
+
+    /// An optional foreground color to apply to the whole match
+    pub foreground: Option<Color>,
+
+    /// An optional background color to apply to the whole match
+    pub background: Option<Color>,
+
+    /// `true` if the whole match should be shown in bold
+    pub bold: Option<bool>,
+
+    /// `true` if the whole match should be underlined
+    pub underline: Option<bool>,
+}
+
 impl HighlightingConfig {
-    /// Checks the `precommands` list for configuration errors that would
-    /// prevent highlighting from working correctly.
+    /// Check for configuration errors
     pub fn validate(&self) -> Result<()> {
+        // check the `precommands` list
         let mut seen_names = std::collections::HashSet::new();
         for precommand in &self.precommands {
             if precommand.name.is_empty() {
-                bail!("precommand name must not be empty");
+                bail!("Precommand name must not be empty");
             }
 
             if !seen_names.insert(precommand.name.as_str()) {
-                bail!("duplicate precommand name: {:?}", precommand.name);
+                bail!("Duplicate precommand name: {:?}", precommand.name);
             }
 
             for option in &precommand.options {
                 if option.short.is_none() && option.long.is_none() {
                     bail!(
-                        "precommand {:?}: option must have at least one of `short` or `long`",
+                        "Precommand {:?}: option must have at least one of `short` or `long`",
                         precommand.name
                     );
                 }
@@ -408,7 +548,7 @@ impl HighlightingConfig {
                         || !short.chars().next().is_some_and(|c| c.is_alphanumeric()))
                 {
                     bail!(
-                        "precommand {:?}: short option {:?} must be a single ASCII letter, digit, or underscore",
+                        "Precommand {:?}: short option {:?} must be a single ASCII letter, digit, or underscore",
                         precommand.name,
                         short
                     );
@@ -418,9 +558,31 @@ impl HighlightingConfig {
                     && long.is_empty()
                 {
                     bail!(
-                        "precommand {:?}: long option must not be empty",
+                        "Precommand {:?}: long option must not be empty",
                         precommand.name
                     );
+                }
+            }
+        }
+
+        // check regular expressions
+        for r in &self.regex {
+            let compiled_regex = r.regex()?;
+            for c in r.captures.keys() {
+                match c {
+                    RegexCaptureRef::GroupName(n) => {
+                        if !compiled_regex.capture_names().flatten().any(|cn| cn == n) {
+                            bail!("Unknown named capture group `{n}'");
+                        }
+                    }
+                    RegexCaptureRef::Index(i) => {
+                        if !(0..compiled_regex.captures_len()).contains(i) {
+                            bail!(
+                                "Capture group {i} out of range [0,{})",
+                                compiled_regex.captures_len()
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -512,4 +674,51 @@ pub fn runtime_dir() -> std::io::Result<PathBuf> {
         .create(&path)?;
 
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use figment::{
+        Figment,
+        providers::{Format, Serialized, Toml},
+    };
+
+    use super::Config;
+
+    #[test]
+    fn regex() {
+        let c: Config = Figment::new()
+            .merge(Serialized::defaults(Config::default()))
+            .merge(Toml::string(include_str!("../tests/config/regex.toml")))
+            .extract()
+            .unwrap();
+        c.highlighting.validate().unwrap();
+    }
+
+    #[test]
+    fn regex_captures() {
+        let c: Config = Figment::new()
+            .merge(Serialized::defaults(Config::default()))
+            .merge(Toml::string(include_str!(
+                "../tests/config/regex_captures_out_of_range.toml"
+            )))
+            .extract()
+            .unwrap();
+        assert_eq!(
+            format!("{}", c.highlighting.validate().unwrap_err()),
+            "Capture group 2 out of range [0,2)"
+        );
+
+        let c: Config = Figment::new()
+            .merge(Serialized::defaults(Config::default()))
+            .merge(Toml::string(include_str!(
+                "../tests/config/regex_captures_unknown_name.toml"
+            )))
+            .extract()
+            .unwrap();
+        assert_eq!(
+            format!("{}", c.highlighting.validate().unwrap_err()),
+            "Unknown named capture group `foobar'"
+        );
+    }
 }
