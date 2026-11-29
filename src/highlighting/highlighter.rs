@@ -551,8 +551,7 @@ impl Highlighter {
         let mut char_offset = 0;
         let mut byte_offset = 0;
         let mut result = Vec::new();
-        let mut history_expanded =
-            HistoryExpanded::wrap(LinesWithEndings::from(command.trim_ascii_end()));
+        let mut history_expanded = HistoryExpanded::wrap(LinesWithEndings::from(command));
         if !request.history_expansions_enabled {
             history_expanded.disable();
         }
@@ -657,8 +656,7 @@ impl Highlighter {
         let mut stack = Vec::new();
         let mut stash = Vec::new();
         let mut line_number = 0;
-        let mut history_expanded =
-            HistoryExpanded::wrap(LinesWithEndings::from(command.trim_ascii_end()));
+        let mut history_expanded = HistoryExpanded::wrap(LinesWithEndings::from(command));
         while let Some((line, expansions)) =
             history_expanded.next(&stack.iter().map(|(op, _, _, _)| *op).collect::<Vec<_>>())
         {
