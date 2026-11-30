@@ -433,6 +433,24 @@ pub struct RegexConfig {
 }
 
 impl RegexConfig {
+    pub fn new<S>(pattern: S) -> Self
+    where
+        S: Into<String>,
+    {
+        Self {
+            pattern: pattern.into(),
+            regex: OnceLock::default(),
+            capture0: RegexCaptureConfig {
+                base_scope: None,
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+            captures: FxHashMap::default(),
+        }
+    }
+
     /// Returns the compiled regular expression
     pub fn regex(&self) -> Result<&Regex> {
         if self.regex.get().is_none() {
