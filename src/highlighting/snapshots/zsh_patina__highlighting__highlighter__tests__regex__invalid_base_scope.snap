@@ -1,0 +1,11 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(r#\"echo \"hello\"\"#)?"
+---
+echo "hello"
+
+0   4   `echo`   CALLABLE `echo`
+4   5   ` `      meta.function-call.arguments
+5   6   `"`      punctuation.definition.string.begin
+6   11  `hello`  string.quoted.double
+11  12  `"`      punctuation.definition.string.end

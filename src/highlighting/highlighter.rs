@@ -919,7 +919,7 @@ pub mod tests {
         path::PathBuf,
     };
 
-    use crate::config::DynamicConfig;
+    use crate::{color::Color, config::DynamicConfig};
 
     use super::*;
     use anyhow::Result;
@@ -2690,6 +2690,247 @@ pub mod tests {
 
         let cfg = test_cfg()?;
         assert_snapshot!(cfg.highlight(cmd)?);
+
+        Ok(())
+    }
+
+    #[test]
+    fn regex_snapshots() -> Result<()> {
+        let mut cc = RegexConfig::new(r"foobar");
+        cc.capture0.base_scope = Some("meta.regexp.shell".to_string());
+
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"^rm\s+-(rf|fr)".to_string();
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        cfg.create_dir("directory")?;
+        assert_snapshot!("regex__rm_rf", cfg.highlight("rm -rf directory")?);
+
+        // make sure a single command can be overridden
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"\brm\b".to_string();
+        config.regex.push(c.clone());
+        let cfg = test_cfg_with(config)?;
+        cfg.create_dir("directory")?;
+        assert_snapshot!(
+            "regex__override_command",
+            cfg.highlight("rm directory &&rm directory")?
+        );
+
+        // make sure another span can be partly overridden
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"rect".to_string();
+        config.regex.push(c.clone());
+        let cfg = test_cfg_with(config)?;
+        cfg.create_dir("directory")?;
+        assert_snapshot!(
+            "regex__override_parts_of_directory",
+            cfg.highlight("ls directory")?
+        );
+
+        // if two regexes match the same range, the last one should win
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"patina".to_string();
+        c.capture0.base_scope = Some("string.quoted.double.shell".to_string());
+        config.regex.push(c);
+        let mut d = cc.clone();
+        d.capture0.base_scope = Some("string.quoted.single.shell".to_string());
+        d.pattern = r"p..ina".to_string();
+        config.regex.push(d);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!("regex__same_range_first_wins", cfg.highlight("zsh-patina")?);
+
+        // test overlapping ranges
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"zsh-patina".to_string();
+        c.capture0.base_scope = Some("string.quoted.double.shell".to_string());
+        config.regex.push(c);
+        let mut d = cc.clone();
+        d.capture0.base_scope = Some("string.quoted.single.shell".to_string());
+        d.pattern = r"patina".to_string();
+        config.regex.push(d);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!("regex__overlapping_ranges", cfg.highlight("zsh-patina")?);
+
+        // test unicode
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"foo".to_string();
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!("regex__unicode", cfg.highlight(r#"echo "🐑 foo""#)?);
+
+        // base_scope does not exist in theme
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"hello".to_string();
+        c.capture0.base_scope = Some("this.is.an.invalid.scope".to_string());
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!(
+            "regex__invalid_base_scope",
+            cfg.highlight(r#"echo "hello""#)?
+        );
+
+        // capture groups can be styled by index or by name
+        let mut config = test_config();
+        let mut c = RegexConfig::new(r"([a-z]+):(?P<word>[a-z]+)");
+        c.capture0.base_scope = Some("meta.regexp.shell".to_string());
+        c.captures.insert(
+            RegexCaptureRef::Index(1),
+            RegexCaptureConfig {
+                base_scope: Some("string.quoted.single.shell".to_string()),
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        c.captures.insert(
+            RegexCaptureRef::GroupName("word".to_string()),
+            RegexCaptureConfig {
+                base_scope: Some("string.quoted.double.shell".to_string()),
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!(
+            "regex__capture_groups_by_index_and_name",
+            cfg.highlight("foo:bar")?
+        );
+
+        // capture group 0 overrides the style for the whole match
+        let mut config = test_config();
+        let mut c = RegexConfig::new(r"hello");
+        c.capture0.base_scope = Some("string.quoted.single.shell".to_string());
+        c.captures.insert(
+            RegexCaptureRef::Index(0),
+            RegexCaptureConfig {
+                base_scope: Some("string.quoted.double.shell".to_string()),
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!(
+            "regex__capture_group_0_overrides_base_scope",
+            cfg.highlight("echo hello")?
+        );
+
+        // nested capture groups override their parent capture in order
+        let mut config = test_config();
+        let mut c = RegexConfig::new(r"(?P<outer>foo(?P<inner>bar)baz)far");
+        c.capture0.base_scope = Some("meta.regexp.shell".to_string());
+        c.captures.insert(
+            RegexCaptureRef::GroupName("outer".to_string()),
+            RegexCaptureConfig {
+                base_scope: Some("string.quoted.single.shell".to_string()),
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        c.captures.insert(
+            RegexCaptureRef::GroupName("inner".to_string()),
+            RegexCaptureConfig {
+                base_scope: Some("string.quoted.double.shell".to_string()),
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!(
+            "regex__nested_capture_groups",
+            cfg.highlight("echo foobarbazfar")?
+        );
+
+        // captures with no styling do not affect the whole match
+        let mut config = test_config();
+        let mut c = RegexConfig::new(r"(hello)");
+        c.capture0.base_scope = Some("meta.regexp.shell".to_string());
+        c.captures.insert(
+            RegexCaptureRef::Index(1),
+            RegexCaptureConfig {
+                base_scope: None,
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!(
+            "regex__unstyled_capture_group_ignored",
+            cfg.highlight("echo hello")?
+        );
+
+        // empty matches do not produce spans
+        let mut config = test_config();
+        let mut c = RegexConfig::new(r"a*");
+        c.capture0.base_scope = Some("meta.regexp.shell".to_string());
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!("regex__empty_match_ignored", cfg.highlight("echo hello")?);
+
+        Ok(())
+    }
+
+    #[test]
+    fn regex_styles() -> Result<()> {
+        let cc = RegexConfig::new(r"foobar");
+
+        // a Some(true) value turns a flag on, a Some(false) value turns it off
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"patina".to_string();
+        c.capture0.foreground = Some(Color::Red);
+        c.capture0.bold = Some(true);
+        config.regex.push(c);
+        let mut d = cc.clone();
+        d.pattern = r"p..ina".to_string();
+        d.capture0.bold = Some(false);
+        d.capture0.underline = Some(true);
+        config.regex.push(d);
+        let cfg = test_cfg_with(config)?;
+        let result = cfg.highlight("zsh-patina")?;
+        let expected: Vec<Span> = vec![
+            Span {
+                start: 0,
+                end: 4,
+                style: SpanStyle::Dynamic(DynamicStyle::Callable {
+                    parsed_callable: "zsh-patina".to_string(),
+                    autocd_style: None,
+                }),
+            },
+            Span {
+                start: 4,
+                end: 10,
+                style: SpanStyle::Static(StaticStyle {
+                    foreground_color: Some("red".to_string()),
+                    background_color: None,
+                    bold: Some(false),
+                    underline: Some(true),
+                }),
+            },
+        ];
+        assert_eq!(expected, result.spans);
 
         Ok(())
     }

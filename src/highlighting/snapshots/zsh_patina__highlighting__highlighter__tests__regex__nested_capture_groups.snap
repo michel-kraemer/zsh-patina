@@ -1,0 +1,12 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"echo foobarbazfar\")?"
+---
+echo foobarbazfar
+
+0   4   `echo`  CALLABLE `echo`
+4   5   ` `     meta.function-call.arguments
+5   8   `foo`   string.quoted.single
+8   11  `bar`   string.quoted.double
+11  14  `baz`   string.quoted.single
+14  17  `far`   meta.regexp
