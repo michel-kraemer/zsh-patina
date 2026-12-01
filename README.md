@@ -28,6 +28,9 @@ Besides normal static highlighting, zsh-patina is able to dynamically detect whe
   * [oh-my-zsh](#oh-my-zsh)
   * [Zinit](#zinit)
 * [Configuration](#configuration)
+  * [General settings](#general-settings)
+  * [Custom precommands](#custom-precommands)
+  * [Regular expressions](#regular-expressions)
 * [Theming](#theming)
 * [Completions (optional)](#completions-optional)
 * [Benchmarks](#benchmarks)
@@ -274,6 +277,8 @@ zinit light michel-kraemer/zsh-patina
 ```
 
 ## Configuration
+
+### General settings
 
 zsh-patina can be configured through an optional configuration file at the following locations (in order of precedence):
 
