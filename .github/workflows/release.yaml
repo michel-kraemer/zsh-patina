@@ -100,7 +100,7 @@ jobs:
 
       - name: Install cross
         if: matrix.os == 'ubuntu-latest' && matrix.target != ''
-        uses: taiki-e/install-action@v2.87.3
+        uses: taiki-e/install-action@v2.90.11
         with:
           tool: cross
 
