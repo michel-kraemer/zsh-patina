@@ -407,6 +407,8 @@ background = "yellow"
 
 The attributes are *mixed into* the style resolved from `base_scope`: Every attribute you specify overwrites the `base_scope`'s attribute with the same name, and every attribute you leave out stays unchanged. Use `bold = false` or `underline = false` to switch an attribute off.
 
+The `base_scope` must be a fully qualified scope name. Get a list of possible values by executing `zsh-patina list-scopes`. If you have created a [custom theme](#creating-a-custom-theme), you can even invent your own scope name and reference it in your theme.
+
 #### Capture groups
 
 If you only want to highlight specific parts of a command line, use capture groups like in the following example:
