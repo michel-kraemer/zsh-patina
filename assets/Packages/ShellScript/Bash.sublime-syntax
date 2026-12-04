@@ -768,6 +768,7 @@ contexts:
     - include: redirection-here-string
     - include: redirection-here-document
     - include: redirection-process
+    - include: redirection-duplicate
     - include: redirection-input
     - include: redirection-output
     - include: redirection-inout
@@ -784,26 +785,36 @@ contexts:
           pop: true
         - include: main
 
+  redirection-duplicate:
+    - match: (\d*)([<>]&)(?![|!])
+      captures:
+        1: constant.numeric.integer.decimal.file-descriptor.shell
+        2: keyword.operator.assignment.redirection.shell
+      push: redirection-post
+
   redirection-output:
     - match: (\d*)(>>!?|>&?|&>|&?>(?:\||>))
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
-      push: redirection-post
+      push: redirection-post-file
 
   redirection-input:
     - match: (\d*)(<&?)
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
-      push: redirection-post
+      push: redirection-post-file
 
   redirection-post:
-    - match: \s*(?:(\d+)|(-))
+    - match: \s*(?:(\d+)|(-))(?={{metachar}}|`|$)
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: punctuation.terminator.file-descriptor.shell
       pop: true
+    - include: redirection-post-file
+
+  redirection-post-file:
     - match: \s*(?=\S)
       set:
         - match: (?={{metachar}}|`)

@@ -1583,6 +1583,30 @@ pub mod tests {
         Ok(())
     }
 
+    /// See https://github.com/michel-kraemer/zsh-patina/issues/128
+    #[test]
+    fn redirection_numeric() -> Result<()> {
+        let cfg = test_cfg()?;
+        cfg.touch_file("test.txt")?;
+
+        assert_snapshot!("redirection__numeric", cfg.highlight("echo hello > 2")?);
+        assert_snapshot!(
+            "redirection__numeric_stderr",
+            cfg.highlight("echo hello >&2")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_stdout",
+            cfg.highlight("echo hello 2>&1")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_date",
+            cfg.highlight("echo hello >& 2026-11.log")?
+        );
+        assert_snapshot!("redirection__numeric_close", cfg.highlight("exec 3>&-")?);
+
+        Ok(())
+    }
+
     #[test]
     fn double_quoted_callable() -> Result<()> {
         let cfg = test_cfg()?;
