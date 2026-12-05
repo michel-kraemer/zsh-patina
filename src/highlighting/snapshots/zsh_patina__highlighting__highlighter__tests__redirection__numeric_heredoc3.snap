@@ -1,0 +1,17 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"cat foo 2<<EOF\\nhello\\nEOF\")?"
+---
+cat foo 2<<EOF
+hello
+EOF
+
+0   3   `cat`    CALLABLE `cat`
+3   8   ` foo `  meta.function-call.arguments
+8   9   `2`      constant.numeric.integer.decimal.file-descriptor
+9   11  `<<`     keyword.operator.assignment.redirection
+11  14  `EOF`    keyword.control.heredoc-token
+14  21  `
+hello
+`   string.unquoted.heredoc
+21  24  `EOF`  keyword.control.heredoc-token

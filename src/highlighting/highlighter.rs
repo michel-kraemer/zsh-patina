@@ -1651,6 +1651,22 @@ pub mod tests {
             "redirection__numeric_here_string2",
             cfg.highlight("cat 2<<< x")?
         );
+        assert_snapshot!(
+            "redirection__numeric_heredoc1",
+            cfg.highlight("cat foo2<<EOF\nhello\nEOF")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_heredoc2",
+            cfg.highlight("cat foo2<<-'EOF'\nhello\nEOF")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_heredoc3",
+            cfg.highlight("cat foo 2<<EOF\nhello\nEOF")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_heredoc4",
+            cfg.highlight("cat foo 2<<-'EOF'\nhello\nEOF")?
+        );
 
         Ok(())
     }
