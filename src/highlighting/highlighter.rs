@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     ops::Range,
     time::{Duration, Instant},
 };
@@ -15,7 +16,10 @@ use syntect::{
 
 use super::*;
 use crate::{
-    config::{AutocdStyle, DynamicConfigType, HighlightingConfig},
+    config::{
+        AutocdStyle, DynamicConfigType, HighlightingConfig, RegexCaptureConfig, RegexCaptureRef,
+        RegexConfig,
+    },
     highlighting::{
         dynamic::{
             DynamicHighlightingOptions, DynamicScopes, DynamicTokenGroup, DynamicTokenGroupBuilder,
@@ -26,6 +30,69 @@ use crate::{
     },
     theme::{ScopeMapping, Theme, ThemeSource},
 };
+
+/// Flattens a list of spans and mixes styles when necessary. The resulting
+/// spans are non-overlapping and sorted by start index.
+fn flatten_spans(spans: Vec<Span>) -> Vec<Span> {
+    if spans.is_empty() {
+        return spans;
+    }
+
+    let mut events = Vec::with_capacity(spans.len() * 2);
+    for (index, span) in spans.iter().enumerate() {
+        if span.start < span.end {
+            events.push((span.start, index, true));
+            events.push((span.end, index, false));
+        }
+    }
+    events.sort_unstable();
+
+    let mut active = BTreeSet::new();
+    let mut result: Vec<Span> = Vec::new();
+    let mut i = 0;
+
+    while i < events.len() {
+        let position = events[i].0;
+
+        while i < events.len() && events[i].0 == position {
+            let (_, index, start) = events[i];
+            if start {
+                active.insert(index);
+            } else {
+                active.remove(&index);
+            }
+            i += 1;
+        }
+
+        let Some(&(end, _, _)) = events.get(i) else {
+            break;
+        };
+
+        let style = active.iter().fold(None, |style, &index| {
+            Some(match style {
+                Some(base) => mix_styles(&base, &spans[index].style),
+                None => spans[index].style.clone(),
+            })
+        });
+
+        if let Some(style) = style {
+            if let Some(last) = result.last_mut()
+                && last.end == position
+                && last.style == style
+            {
+                last.end = end;
+            } else {
+                result.push(Span {
+                    start: position,
+                    end,
+                    style,
+                });
+            }
+        }
+    }
+
+    result
+}
 
 fn mix_spans(base: Vec<Span>, mut mixins: Vec<Span>) -> Vec<Span> {
     // make sure mixins are sorted
@@ -305,6 +372,7 @@ pub struct Highlighter {
     dynamic_callables_enabled: bool,
     dynamic_arguments_type: DynamicConfigType,
     autocd_style: AutocdStyle,
+    regex: Vec<RegexConfig>,
     syntax_set: SyntaxSet,
     theme: Theme,
     scope_mapping: ScopeMapping,
@@ -373,6 +441,7 @@ impl Highlighter {
             dynamic_callables_enabled: config.dynamic.callables,
             dynamic_arguments_type: config.dynamic.paths,
             autocd_style: config.autocd_style,
+            regex: config.regex.clone(),
             syntax_set,
             theme,
             scope_mapping,
@@ -471,6 +540,7 @@ impl Highlighter {
 
         let mut dynamic_builder = DynamicTokenGroupBuilder::new(self.dynamic_scopes);
         let mut mixins = Vec::new();
+        let mut regex_mixins = Vec::new();
 
         let dynamic_highlighting_options = self.dynamic_options(request);
 
@@ -478,11 +548,10 @@ impl Highlighter {
         let dynamic_highlighting_enabled = self.dynamic_callables_enabled
             || self.dynamic_arguments_type != DynamicConfigType::None;
 
-        let mut i = 0;
+        let mut char_offset = 0;
         let mut byte_offset = 0;
         let mut result = Vec::new();
-        let mut history_expanded =
-            HistoryExpanded::wrap(LinesWithEndings::from(command.trim_ascii_end()));
+        let mut history_expanded = HistoryExpanded::wrap(LinesWithEndings::from(command));
         if !request.history_expansions_enabled {
             history_expanded.disable();
         }
@@ -503,6 +572,7 @@ impl Highlighter {
             let ranges =
                 HighlightIterator::new(&mut highlight_state, &ops, &line, &syntect_highlighter);
 
+            let mut i = char_offset;
             for r in ranges {
                 if r.1.is_empty() {
                     continue;
@@ -536,7 +606,11 @@ impl Highlighter {
                 Self::extend_mixins(groups, command, dynamic_highlighting_options, &mut mixins);
             }
 
+            // perform regex highlighting
+            regex_mixins.extend(self.highlight_regex(&line, char_offset)?);
+
             byte_offset += line.len();
+            char_offset = i;
         }
 
         // perform dynamic highlighting for the remaining groups
@@ -558,6 +632,18 @@ impl Highlighter {
             );
         }
 
+        // apply regex highlighting at the end to be able to override previous
+        // spans
+        if !regex_mixins.is_empty() {
+            result = mix_spans(
+                result,
+                regex_mixins
+                    .into_iter()
+                    .filter(|m| (request.predicate)(&(m.start..m.end)))
+                    .collect(),
+            );
+        }
+
         Ok(result)
     }
 
@@ -570,8 +656,7 @@ impl Highlighter {
         let mut stack = Vec::new();
         let mut stash = Vec::new();
         let mut line_number = 0;
-        let mut history_expanded =
-            HistoryExpanded::wrap(LinesWithEndings::from(command.trim_ascii_end()));
+        let mut history_expanded = HistoryExpanded::wrap(LinesWithEndings::from(command));
         while let Some((line, expansions)) =
             history_expanded.next(&stack.iter().map(|(op, _, _, _)| *op).collect::<Vec<_>>())
         {
@@ -593,7 +678,7 @@ impl Highlighter {
                             let (scope, ln, col, start) = stack.pop().unwrap();
                             if offset + i >= start {
                                 result.push(Token {
-                                    scope: scope.build_string(),
+                                    context: TokenContext::Scope(scope.build_string()),
                                     line: ln,
                                     column: col,
                                     range: start..offset + i,
@@ -615,7 +700,7 @@ impl Highlighter {
                             let (scope, ln, col, start) = stack.pop().unwrap();
                             if offset + i >= start {
                                 result.push(Token {
-                                    scope: scope.build_string(),
+                                    context: TokenContext::Scope(scope.build_string()),
                                     line: ln,
                                     column: col,
                                     range: start..offset + i,
@@ -639,6 +724,10 @@ impl Highlighter {
                 }
             }
 
+            // Apply regular expressions. This has to happen at the end because
+            // regular expressions override normal highlighting.
+            result.extend(self.tokenize_regex(&line, offset, line_number)?);
+
             offset += line.len();
             line_number += 1;
         }
@@ -646,7 +735,7 @@ impl Highlighter {
         // consume the remaining items on the stack
         while let Some((scope, ln, col, start)) = stack.pop() {
             result.push(Token {
-                scope: scope.build_string(),
+                context: TokenContext::Scope(scope.build_string()),
                 line: ln,
                 column: col,
                 range: start..command.len(),
@@ -654,6 +743,169 @@ impl Highlighter {
         }
 
         Ok(result)
+    }
+
+    /// Perform highlighting based on regular expressions from [`Self::regex`]
+    fn highlight_regex(&self, line: &str, char_offset: usize) -> Result<Vec<Span>> {
+        let mut result = Vec::new();
+
+        // generate all spans
+        for r in &self.regex {
+            let regex = r.regex()?;
+
+            let style0 = self.capture_to_style(&r.capture0);
+
+            for captures in regex.captures_iter(line) {
+                let captures = captures?;
+
+                if let Some(c0) = captures.get(0)
+                    && let Some(style0) = &style0
+                {
+                    result.push(Span {
+                        start: c0.start(),
+                        end: c0.end(),
+                        style: SpanStyle::Static(style0.clone()),
+                    });
+                }
+
+                // apply styles for capture groups in the order they were
+                // specified in the regex
+                for (i, (c, name)) in captures.iter().zip(regex.capture_names()).enumerate() {
+                    let Some(c) = c else {
+                        continue;
+                    };
+
+                    let cfg = match name {
+                        Some(s) => r.captures.get(&RegexCaptureRef::GroupName(s.to_string())),
+                        None => r.captures.get(&RegexCaptureRef::Index(i)),
+                    };
+
+                    if let Some(cfg) = cfg
+                        && let Some(style) = self.capture_to_style(cfg)
+                    {
+                        result.push(Span {
+                            start: c.start(),
+                            end: c.end(),
+                            style: SpanStyle::Static(style),
+                        });
+                    }
+                }
+            }
+        }
+
+        // make spans non-overlapping
+        let mut result = flatten_spans(result);
+
+        // incrementally convert byte offsets to char offsets
+        let mut byte_index = 0;
+        let mut char_index = char_offset;
+        for s in &mut result {
+            let before_len = line[byte_index..s.start].chars().count();
+            let len = line[s.start..s.end].chars().count();
+            byte_index = s.end;
+            s.start = char_index + before_len;
+            s.end = s.start + len;
+            char_index = s.end;
+        }
+
+        Ok(result)
+    }
+
+    /// Perform tokenization based on regular expressions from [`Self::regex`]
+    fn tokenize_regex(&self, line: &str, offset: usize, line_number: usize) -> Result<Vec<Token>> {
+        let mut result = Vec::new();
+
+        for r in &self.regex {
+            let regex = r.regex()?;
+
+            let style0 = self.capture_to_style(&r.capture0);
+
+            for captures in regex.captures_iter(line) {
+                let captures = captures?;
+
+                if let Some(c0) = captures.get(0)
+                    && let Some(style0) = &style0
+                {
+                    result.push(Token {
+                        context: TokenContext::Regex {
+                            pattern: r.pattern.clone(),
+                            capture_group: None,
+                            style: style0.clone(),
+                        },
+                        line: line_number + 1,
+                        column: line[0..c0.start()].chars().count() + 1,
+                        range: offset + c0.start()..offset + c0.end(),
+                    });
+                }
+
+                // apply styles for capture groups in the order they were
+                // specified in the regex
+                for (i, (c, name)) in captures.iter().zip(regex.capture_names()).enumerate() {
+                    let Some(c) = c else {
+                        continue;
+                    };
+
+                    let cref = match name {
+                        Some(s) => &RegexCaptureRef::GroupName(s.to_string()),
+                        None => &RegexCaptureRef::Index(i),
+                    };
+
+                    let cfg = r.captures.get(cref);
+
+                    if let Some(cfg) = cfg
+                        && let Some(style) = self.capture_to_style(cfg)
+                    {
+                        result.push(Token {
+                            context: TokenContext::Regex {
+                                pattern: r.pattern.clone(),
+                                capture_group: Some(cref.clone()),
+                                style: style.clone(),
+                            },
+                            line: line_number + 1,
+                            column: line[0..c.start()].chars().count() + 1,
+                            range: offset + c.start()..offset + c.end(),
+                        });
+                    }
+                }
+            }
+        }
+
+        Ok(result)
+    }
+
+    /// Convert a [`RegexCaptureConfig`] to a [`StaticStyle`]. Return `None` if
+    /// the config does not contain any styling.
+    fn capture_to_style(&self, c: &RegexCaptureConfig) -> Option<StaticStyle> {
+        // convert direct attributes to style if possible/necessary
+        let mixin = if c.foreground.is_some()
+            || c.background.is_some()
+            || c.bold.is_some()
+            || c.underline.is_some()
+        {
+            Some(StaticStyle {
+                foreground_color: c.foreground.map(|c| c.to_ansi_color()),
+                background_color: c.background.map(|c| c.to_ansi_color()),
+                bold: c.bold,
+                underline: c.underline,
+            })
+        } else {
+            None
+        };
+
+        // resolve base scope
+        if let Some(base_scope) = &c.base_scope
+            && let Some(base_style) = resolve_static_style(base_scope, &self.theme)
+        {
+            // if there are direct attributes, mix them into the base style
+            if let Some(mixin) = mixin {
+                Some(mix_static_styles(&base_style, &mixin))
+            } else {
+                Some(base_style)
+            }
+        } else {
+            // There is no base scope. Just use the direct attributes.
+            mixin
+        }
     }
 }
 
@@ -667,7 +919,7 @@ pub mod tests {
         path::PathBuf,
     };
 
-    use crate::config::DynamicConfig;
+    use crate::{color::Color, config::DynamicConfig};
 
     use super::*;
     use anyhow::Result;
@@ -2442,6 +2694,247 @@ pub mod tests {
         Ok(())
     }
 
+    #[test]
+    fn regex_snapshots() -> Result<()> {
+        let mut cc = RegexConfig::new(r"foobar");
+        cc.capture0.base_scope = Some("meta.regexp.shell".to_string());
+
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"^rm\s+-(rf|fr)".to_string();
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        cfg.create_dir("directory")?;
+        assert_snapshot!("regex__rm_rf", cfg.highlight("rm -rf directory")?);
+
+        // make sure a single command can be overridden
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"\brm\b".to_string();
+        config.regex.push(c.clone());
+        let cfg = test_cfg_with(config)?;
+        cfg.create_dir("directory")?;
+        assert_snapshot!(
+            "regex__override_command",
+            cfg.highlight("rm directory &&rm directory")?
+        );
+
+        // make sure another span can be partly overridden
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"rect".to_string();
+        config.regex.push(c.clone());
+        let cfg = test_cfg_with(config)?;
+        cfg.create_dir("directory")?;
+        assert_snapshot!(
+            "regex__override_parts_of_directory",
+            cfg.highlight("ls directory")?
+        );
+
+        // if two regexes match the same range, the last one should win
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"patina".to_string();
+        c.capture0.base_scope = Some("string.quoted.double.shell".to_string());
+        config.regex.push(c);
+        let mut d = cc.clone();
+        d.capture0.base_scope = Some("string.quoted.single.shell".to_string());
+        d.pattern = r"p..ina".to_string();
+        config.regex.push(d);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!("regex__same_range_first_wins", cfg.highlight("zsh-patina")?);
+
+        // test overlapping ranges
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"zsh-patina".to_string();
+        c.capture0.base_scope = Some("string.quoted.double.shell".to_string());
+        config.regex.push(c);
+        let mut d = cc.clone();
+        d.capture0.base_scope = Some("string.quoted.single.shell".to_string());
+        d.pattern = r"patina".to_string();
+        config.regex.push(d);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!("regex__overlapping_ranges", cfg.highlight("zsh-patina")?);
+
+        // test unicode
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"foo".to_string();
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!("regex__unicode", cfg.highlight(r#"echo "🐑 foo""#)?);
+
+        // base_scope does not exist in theme
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"hello".to_string();
+        c.capture0.base_scope = Some("this.is.an.invalid.scope".to_string());
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!(
+            "regex__invalid_base_scope",
+            cfg.highlight(r#"echo "hello""#)?
+        );
+
+        // capture groups can be styled by index or by name
+        let mut config = test_config();
+        let mut c = RegexConfig::new(r"([a-z]+):(?P<word>[a-z]+)");
+        c.capture0.base_scope = Some("meta.regexp.shell".to_string());
+        c.captures.insert(
+            RegexCaptureRef::Index(1),
+            RegexCaptureConfig {
+                base_scope: Some("string.quoted.single.shell".to_string()),
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        c.captures.insert(
+            RegexCaptureRef::GroupName("word".to_string()),
+            RegexCaptureConfig {
+                base_scope: Some("string.quoted.double.shell".to_string()),
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!(
+            "regex__capture_groups_by_index_and_name",
+            cfg.highlight("foo:bar")?
+        );
+
+        // capture group 0 overrides the style for the whole match
+        let mut config = test_config();
+        let mut c = RegexConfig::new(r"hello");
+        c.capture0.base_scope = Some("string.quoted.single.shell".to_string());
+        c.captures.insert(
+            RegexCaptureRef::Index(0),
+            RegexCaptureConfig {
+                base_scope: Some("string.quoted.double.shell".to_string()),
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!(
+            "regex__capture_group_0_overrides_base_scope",
+            cfg.highlight("echo hello")?
+        );
+
+        // nested capture groups override their parent capture in order
+        let mut config = test_config();
+        let mut c = RegexConfig::new(r"(?P<outer>foo(?P<inner>bar)baz)far");
+        c.capture0.base_scope = Some("meta.regexp.shell".to_string());
+        c.captures.insert(
+            RegexCaptureRef::GroupName("outer".to_string()),
+            RegexCaptureConfig {
+                base_scope: Some("string.quoted.single.shell".to_string()),
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        c.captures.insert(
+            RegexCaptureRef::GroupName("inner".to_string()),
+            RegexCaptureConfig {
+                base_scope: Some("string.quoted.double.shell".to_string()),
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!(
+            "regex__nested_capture_groups",
+            cfg.highlight("echo foobarbazfar")?
+        );
+
+        // captures with no styling do not affect the whole match
+        let mut config = test_config();
+        let mut c = RegexConfig::new(r"(hello)");
+        c.capture0.base_scope = Some("meta.regexp.shell".to_string());
+        c.captures.insert(
+            RegexCaptureRef::Index(1),
+            RegexCaptureConfig {
+                base_scope: None,
+                foreground: None,
+                background: None,
+                bold: None,
+                underline: None,
+            },
+        );
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!(
+            "regex__unstyled_capture_group_ignored",
+            cfg.highlight("echo hello")?
+        );
+
+        // empty matches do not produce spans
+        let mut config = test_config();
+        let mut c = RegexConfig::new(r"a*");
+        c.capture0.base_scope = Some("meta.regexp.shell".to_string());
+        config.regex.push(c);
+        let cfg = test_cfg_with(config)?;
+        assert_snapshot!("regex__empty_match_ignored", cfg.highlight("echo hello")?);
+
+        Ok(())
+    }
+
+    #[test]
+    fn regex_styles() -> Result<()> {
+        let cc = RegexConfig::new(r"foobar");
+
+        // a Some(true) value turns a flag on, a Some(false) value turns it off
+        let mut config = test_config();
+        let mut c = cc.clone();
+        c.pattern = r"patina".to_string();
+        c.capture0.foreground = Some(Color::Red);
+        c.capture0.bold = Some(true);
+        config.regex.push(c);
+        let mut d = cc.clone();
+        d.pattern = r"p..ina".to_string();
+        d.capture0.bold = Some(false);
+        d.capture0.underline = Some(true);
+        config.regex.push(d);
+        let cfg = test_cfg_with(config)?;
+        let result = cfg.highlight("zsh-patina")?;
+        let expected: Vec<Span> = vec![
+            Span {
+                start: 0,
+                end: 4,
+                style: SpanStyle::Dynamic(DynamicStyle::Callable {
+                    parsed_callable: "zsh-patina".to_string(),
+                    autocd_style: None,
+                }),
+            },
+            Span {
+                start: 4,
+                end: 10,
+                style: SpanStyle::Static(StaticStyle {
+                    foreground_color: Some("red".to_string()),
+                    background_color: None,
+                    bold: Some(false),
+                    underline: Some(true),
+                }),
+            },
+        ];
+        assert_eq!(expected, result.spans);
+
+        Ok(())
+    }
+
     fn static_span_with(
         start: usize,
         end: usize,
@@ -2460,6 +2953,34 @@ pub mod tests {
                 underline,
             }),
         }
+    }
+
+    #[test]
+    fn flatten_spans_mixes_in_input_order_and_coalesces() {
+        let spans = vec![
+            static_span_with(2, 8, Some("yellow"), None, Some(true), None),
+            static_span_with(2, 8, Some("red"), None, None, None),
+            static_span_with(0, 5, Some("blue"), Some("white"), None, None),
+            static_span_with(3, 6, None, None, Some(false), None),
+            static_span_with(5, 5, Some("ignored"), None, None, None),
+            static_span_with(8, 9, Some("red"), None, Some(true), None),
+            static_span_with(11, 13, Some("red"), None, Some(true), None),
+            static_span_with(11, 12, Some("yellow"), None, Some(true), None),
+        ];
+        assert_eq!(
+            flatten_spans(spans),
+            vec![
+                static_span_with(0, 2, Some("blue"), Some("white"), None, None),
+                static_span_with(2, 3, Some("blue"), Some("white"), Some(true), None),
+                static_span_with(3, 5, Some("blue"), Some("white"), Some(false), None),
+                static_span_with(5, 6, Some("red"), None, Some(false), None),
+                static_span_with(6, 9, Some("red"), None, Some(true), None),
+                static_span_with(11, 12, Some("yellow"), None, Some(true), None),
+                static_span_with(12, 13, Some("red"), None, Some(true), None),
+            ]
+        );
+        assert!(flatten_spans(vec![]).is_empty());
+        assert!(flatten_spans(vec![static_span_with(2, 2, None, None, None, None)]).is_empty());
     }
 
     /// Both base and mixins are empty

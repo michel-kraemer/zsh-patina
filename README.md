@@ -28,6 +28,9 @@ Besides normal static highlighting, zsh-patina is able to dynamically detect whe
   * [oh-my-zsh](#oh-my-zsh)
   * [Zinit](#zinit)
 * [Configuration](#configuration)
+  * [General settings](#general-settings)
+  * [Custom precommands](#custom-precommands)
+  * [Regular expressions](#regular-expressions)
 * [Theming](#theming)
 * [Completions (optional)](#completions-optional)
 * [Benchmarks](#benchmarks)
@@ -275,6 +278,8 @@ zinit light michel-kraemer/zsh-patina
 
 ## Configuration
 
+### General settings
+
 zsh-patina can be configured through an optional configuration file at the following locations (in order of precedence):
 
 * `$ZSH_PATINA_CONFIG_PATH` (if set)
@@ -369,6 +374,92 @@ options = [
     { short = "n", arg = "none" },
     { short = "e", long = "edit", arg = "none", switch_to_mode = "arguments" },
 ]
+```
+
+### Regular expressions
+
+Apart from specifying your own colors in a custom [theme](#creating-a-custom-theme), you can use regular expressions to modify zsh-patina's highlighting. This is useful if you want to emphasize specific commands such as `rm -rf` or individual parameters like passwords or other sensitive information.
+
+Use regular expressions by adding `[[highlighting.regex]]` entries to your configuration file:
+
+```toml
+[[highlighting.regex]]
+# Highlight "rm -rf" or "rm -fr" in bold red letters
+pattern = '\brm\s+-(rf|fr)\b'
+foreground = "red"
+bold = true
+```
+
+Use single quotes (TOML literal strings), so that backslashes don't have to be escaped.
+
+A `[[highlighting.regex]]` entry supports the same attributes as [styles](#styles) in a theme, namely `foreground`, `background`, `bold`, and `underline`.
+
+You can also set a `base_scope` from which to inherit styling:
+
+```toml
+[[highlighting.regex]]
+# Make every number word look like a single-quoted string but change its
+# background color to yellow
+pattern = '\b[0-9]+\b'
+base_scope = "string.quoted.single.shell"
+background = "yellow"
+```
+
+The attributes are *mixed into* the style resolved from `base_scope`: Every attribute you specify overwrites the `base_scope`'s attribute with the same name, and every attribute you leave out stays unchanged. Use `bold = false` or `underline = false` to switch an attribute off.
+
+The `base_scope` must be a fully qualified scope name. Get a list of possible values by executing `zsh-patina list-scopes`. If you have created a [custom theme](#creating-a-custom-theme), you can even invent your own scope name and reference it in your theme.
+
+#### Capture groups
+
+If you only want to highlight specific parts of a command line, use capture groups like in the following example:
+
+```toml
+[[highlighting.regex]]
+# Highlight only the domain name of an HTTP(S) URL
+pattern = 'https?://([-a-zA-Z0-9@:%._+~#=]+)'
+captures.1 = { foreground = "white", background = "red", bold = true }
+```
+
+Capture groups are numbered from 0 to n, while 0 represents the whole match. You can also use named capture groups:
+
+```toml
+[[highlighting.regex]]
+# Highlight only the domain name of an HTTP(S) URL
+pattern = 'https?://(?P<domain>[-a-zA-Z0-9@:%._+~#=]+)'
+captures.domain = { foreground = "white", background = "red", bold = true }
+```
+
+#### Ordering
+
+Suppose you have the following two regular expressions specified at the same time in your configuration file:
+
+```toml
+[[highlighting.regex]]
+# Highlight the host in an SSH destination
+pattern = '[-a-zA-Z0-9._]+@([-a-zA-Z0-9.-]+)(?::[0-9]*)?'
+captures.1 = { foreground = "white", background = "red", bold = true }
+
+[[highlighting.regex]]
+# Make an SSH destination look like a double-quoted string, but underline it
+# and assign a different color to the host
+pattern = '(?P<user>[-a-zA-Z0-9._]+)@(?P<host>[-a-zA-Z0-9.-]+)(?::(?P<port>[0-9]*))?'
+base_scope = "string.quoted.double.shell"
+underline = true
+captures.host = { foreground = "#0000ff" }
+```
+
+In this case, the second regular expression will inherit the red background and bold highlighting on the host from the first one, but overwrite the host's foreground color with `#0000ff`. The base scope and underline apply to the whole SSH destination.
+
+Later regular expressions have precedence over earlier ones in your configuration file.
+
+Similarly, inner capture groups have precedence over their parents. The following example matches strings such as `docker pull ubuntu:latest`. Here, the `image` capture group highlights `ubuntu:latest` in white and bold. The nested `tag` capture group, which matches only the `latest` substring, inherits the bold styling from its parent while replacing its foreground color with yellow.
+
+```toml
+[[highlighting.regex]]
+# Highlight a Docker image reference, but give its tag a different foreground
+pattern = 'docker\s+pull\s+(?P<image>[a-zA-Z0-9._/-]+:?(?P<tag>[a-zA-Z0-9._-]*))'
+captures.image = { foreground = "white", bold = true }
+captures.tag = { foreground = "yellow" }
 ```
 
 ## Theming
