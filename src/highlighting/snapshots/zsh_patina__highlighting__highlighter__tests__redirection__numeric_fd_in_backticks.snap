@@ -1,0 +1,14 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"echo `2>f cmd`\")?"
+---
+echo `2>f cmd`
+
+0   4   `echo`  CALLABLE `echo`
+4   5   ` `     meta.function-call.arguments
+5   6   ```     punctuation.section.group.begin
+6   7   `2`     constant.numeric.integer.decimal.file-descriptor
+7   8   `>`     keyword.operator.assignment.redirection
+8   10  `f `    meta.group.expansion.command.backticks
+10  13  `cmd`   CALLABLE `cmd`
+13  14  ```     punctuation.section.group.end

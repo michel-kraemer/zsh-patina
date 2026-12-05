@@ -1,0 +1,10 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"echo foo2<<< x\")?"
+---
+echo foo2<<< x
+
+0   4   `echo`   CALLABLE `echo`
+4   9   ` foo2`  meta.function-call.arguments
+9   12  `<<<`    keyword.operator.herestring
+12  14  ` x`     meta.function-call.arguments

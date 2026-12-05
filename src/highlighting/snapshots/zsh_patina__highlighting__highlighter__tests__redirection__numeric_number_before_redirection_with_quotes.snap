@@ -1,0 +1,14 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(r#\"echo \"a\"2>f\"#)?"
+---
+echo "a"2>f
+
+0   4   `echo`  CALLABLE `echo`
+4   5   ` `     meta.function-call.arguments
+5   6   `"`     punctuation.definition.string.begin
+6   7   `a`     string.quoted.double
+7   8   `"`     punctuation.definition.string.end
+8   9   `2`     meta.function-call.arguments
+9   10  `>`     keyword.operator.assignment.redirection
+10  11  `f`     meta.function-call.arguments

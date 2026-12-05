@@ -1,0 +1,11 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"echo hello 2> file\")?"
+---
+echo hello 2> file
+
+0   4   `echo`     CALLABLE `echo`
+4   11  ` hello `  meta.function-call.arguments
+11  12  `2`        constant.numeric.integer.decimal.file-descriptor
+12  13  `>`        keyword.operator.assignment.redirection
+13  18  ` file`    meta.function-call.arguments

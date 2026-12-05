@@ -1,0 +1,11 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"cat 2<<< x\")?"
+---
+cat 2<<< x
+
+0  3   `cat`  CALLABLE `cat`
+3  4   ` `    meta.function-call.arguments
+4  5   `2`    constant.numeric.integer.decimal.file-descriptor
+5  8   `<<<`  keyword.operator.herestring
+8  10  ` x`   meta.function-call.arguments

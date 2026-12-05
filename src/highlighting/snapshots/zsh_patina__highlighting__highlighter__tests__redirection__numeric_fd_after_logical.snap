@@ -1,0 +1,12 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"echo a&&2>f b\")?"
+---
+echo a&&2>f b
+
+0   4   `echo`  CALLABLE `echo`
+4   6   ` a`    meta.function-call.arguments
+6   8   `&&`    keyword.operator.logical.and
+8   9   `2`     constant.numeric.integer.decimal.file-descriptor
+9   10  `>`     keyword.operator.assignment.redirection
+12  13  `b`     CALLABLE `b`

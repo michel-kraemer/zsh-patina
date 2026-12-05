@@ -1599,10 +1599,58 @@ pub mod tests {
             cfg.highlight("echo hello 2>&1")?
         );
         assert_snapshot!(
+            "redirection__numeric_stderr_to_file",
+            cfg.highlight("echo hello 2> file")?
+        );
+        assert_snapshot!(
             "redirection__numeric_date",
             cfg.highlight("echo hello >& 2026-11.log")?
         );
         assert_snapshot!("redirection__numeric_close", cfg.highlight("exec 3>&-")?);
+        assert_snapshot!(
+            "redirection__numeric_number_before_redirection",
+            cfg.highlight("echo hello2 > file")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_number_before_redirection2",
+            cfg.highlight("echo hello2> file")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_number_before_redirection3",
+            cfg.highlight("echo foo2>&1")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_number_before_redirection_with_quotes",
+            cfg.highlight(r#"echo "a"2>f"#)?
+        );
+        assert_snapshot!(
+            "redirection__numeric_number_before_redirection_var",
+            cfg.highlight("echo $x2>f")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_fd_after_semicolon",
+            cfg.highlight("echo hi;2>f")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_fd_after_logical",
+            cfg.highlight("echo a&&2>f b")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_fd_in_parens",
+            cfg.highlight("(2>f cmd)")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_fd_in_backticks",
+            cfg.highlight("echo `2>f cmd`")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_here_string1",
+            cfg.highlight("echo foo2<<< x")?
+        );
+        assert_snapshot!(
+            "redirection__numeric_here_string2",
+            cfg.highlight("cat 2<<< x")?
+        );
 
         Ok(())
     }

@@ -61,6 +61,9 @@ variables:
   metachar: '[\s\t\n|&;()<>]'
 
   nbc: '[^{}()=\s]*' # non bracket characters (and also non-whitespace, parens)
+  # An optional file descriptor in front of a redirection operator. The digits
+  # only count if they form a word of their own (`2>file`, but not `foo2>file`).
+  redirection_fd: '((?<![^{{metachar}}`])\d+)?'
   reset_and: \s*(&&)
   reset_job: \s*(&)
   reset_or: \s*(\|\|)
@@ -774,7 +777,7 @@ contexts:
     - include: redirection-inout
 
   redirection-process:
-    - match: (\d*)([<>])(\()
+    - match: '{{redirection_fd}}([<>])(\()'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.process.shell
@@ -786,21 +789,21 @@ contexts:
         - include: main
 
   redirection-duplicate:
-    - match: (\d*)([<>]&)(?![|!])
+    - match: '{{redirection_fd}}([<>]&)(?![|!])'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
       push: redirection-post
 
   redirection-output:
-    - match: (\d*)(>>!?|>&?|&>|&?>(?:\||>))
+    - match: '{{redirection_fd}}(>>!?|>&?|&>|&?>(?:\||>))'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
       push: redirection-post-file
 
   redirection-input:
-    - match: (\d*)(<&?)
+    - match: '{{redirection_fd}}(<&?)'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
@@ -824,20 +827,20 @@ contexts:
       pop: true
 
   redirection-inout:
-    - match: (\d*)(<>)
+    - match: '{{redirection_fd}}(<>)'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
 
   redirection-here-string:
-    - match: (\d*)(<<<)\s
+    - match: '{{redirection_fd}}(<<<)\s'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.herestring.shell
 
   redirection-here-document:
     # These are the variants that allow tabs before the end token
-    - match: (\d*)(<<-)\s*(')({{identifier}})(')
+    - match: '{{redirection_fd}}(<<-)\s*('')({{identifier}})('')'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
@@ -845,7 +848,7 @@ contexts:
         4: keyword.control.heredoc-token.shell
         5: punctuation.definition.string.end.shell
       push: [heredocs-body-allow-tabs-no-expansion, heredocs-preamble]
-    - match: (\d*)(<<-)\s*(")({{identifier}})(")
+    - match: '{{redirection_fd}}(<<-)\s*(")({{identifier}})(")'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
@@ -853,21 +856,21 @@ contexts:
         4: keyword.control.heredoc-token.shell
         5: punctuation.definition.string.end.shell
       push: [heredocs-body-allow-tabs-no-expansion, heredocs-preamble]
-    - match: (\d*)(<<-)\s*(\\)({{identifier}})
+    - match: '{{redirection_fd}}(<<-)\s*(\\)({{identifier}})'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
         3: punctuation.definition.string.shell
         4: keyword.control.heredoc-token.shell
       push: [heredocs-body-allow-tabs-no-expansion, heredocs-preamble]
-    - match: (\d*)(<<-)\s*({{identifier}})
+    - match: '{{redirection_fd}}(<<-)\s*({{identifier}})'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
         3: keyword.control.heredoc-token.shell
       push: [heredocs-body-allow-tabs, heredocs-preamble]
     # These are the variants that DON'T allow tabs before the end token
-    - match: (\d*)(<<)\s*(')({{identifier}})(')
+    - match: '{{redirection_fd}}(<<)\s*('')({{identifier}})('')'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
@@ -875,7 +878,7 @@ contexts:
         4: keyword.control.heredoc-token.shell
         5: punctuation.definition.string.end.shell
       push: [heredocs-body-no-expansion, heredocs-preamble]
-    - match: (\d*)(<<)\s*(")({{identifier}})(")
+    - match: '{{redirection_fd}}(<<)\s*(")({{identifier}})(")'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
@@ -883,14 +886,14 @@ contexts:
         4: keyword.control.heredoc-token.shell
         5: punctuation.definition.string.end.shell
       push: [heredocs-body-no-expansion, heredocs-preamble]
-    - match: (\d*)(<<)\s*(\\)({{identifier}})
+    - match: '{{redirection_fd}}(<<)\s*(\\)({{identifier}})'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell
         3: punctuation.definition.string.shell
         4: keyword.control.heredoc-token.shell
       push: [heredocs-body-no-expansion, heredocs-preamble]
-    - match: (\d*)(<<)\s*({{identifier}})
+    - match: '{{redirection_fd}}(<<)\s*({{identifier}})'
       captures:
         1: constant.numeric.integer.decimal.file-descriptor.shell
         2: keyword.operator.assignment.redirection.shell

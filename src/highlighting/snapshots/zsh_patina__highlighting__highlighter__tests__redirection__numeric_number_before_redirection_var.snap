@@ -1,0 +1,12 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"echo $x2>f\")?"
+---
+echo $x2>f
+
+0  4   `echo`  CALLABLE `echo`
+4  5   ` `     meta.function-call.arguments
+5  6   `$`     punctuation.definition.variable
+6  8   `x2`    variable.other.readwrite
+8  9   `>`     keyword.operator.assignment.redirection
+9  10  `f`     meta.function-call.arguments

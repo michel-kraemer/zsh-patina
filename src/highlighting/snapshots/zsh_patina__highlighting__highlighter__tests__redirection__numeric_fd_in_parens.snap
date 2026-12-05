@@ -1,0 +1,11 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"(2>f cmd)\")?"
+---
+(2>f cmd)
+
+0  1  `(`    punctuation.definition.compound.begin
+1  2  `2`    constant.numeric.integer.decimal.file-descriptor
+2  3  `>`    keyword.operator.assignment.redirection
+5  8  `cmd`  CALLABLE `cmd`
+8  9  `)`    punctuation.definition.compound.end
