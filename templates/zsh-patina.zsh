@@ -409,6 +409,13 @@ _zsh_patina() {
                     fi
                 done
 
+                # Zsh evaluates the contents of variables used in arithmetic
+                # expressions, including command substitutions in subscripts.
+                # Only let plain numbers through.
+                if [[ -z "$query_lns" || "$query_lns" == *[^0-9]* || "$query_las" != [01] ]]; then
+                    return
+                fi
+
                 answers=()
                 if [[ "$query_cmd" == "CAL" ]]; then
                     for (( qi = 0; qi < query_lns; qi++ )); do

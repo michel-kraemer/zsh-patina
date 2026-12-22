@@ -1,4 +1,11 @@
-use std::{env, fs::DirBuilder, os::unix::fs::DirBuilderExt, path::PathBuf, time::Duration};
+use std::{
+    env,
+    fs::{self, DirBuilder},
+    io::{Error, ErrorKind},
+    os::unix::fs::{DirBuilderExt, MetadataExt},
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail};
 use serde::{
@@ -478,7 +485,8 @@ pub fn config_file_path() -> Result<Option<PathBuf>> {
 /// 3. or a user-owned subdirectory of the temporary directory (e.g.
 ///    `/tmp/zsh-patina-1000`), which is created if it doesn't already exists.
 ///    The user-owned subdirectory is necessary because the temporary directory
-///    is typically world-writable.
+///    is typically world-writable. An existing directory is only accepted if it
+///    belongs to the current user and nobody else can write to it.
 pub fn runtime_dir() -> std::io::Result<PathBuf> {
     if let Some(xdg) = std::env::var_os("XDG_RUNTIME_DIR")
         && !xdg.is_empty()
@@ -505,11 +513,95 @@ pub fn runtime_dir() -> std::io::Result<PathBuf> {
 
     // create user-owned subdirectory because the temporary might be
     // world-writable
-    let path = std::env::temp_dir().join(format!("zsh-patina-{uid}"));
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&path)?;
+    let tmp = std::env::temp_dir();
+    fs::create_dir_all(&tmp)?;
+    let path = tmp.join(format!("zsh-patina-{uid}"));
+    ensure_private_dir(&path, uid)?;
 
     Ok(path)
+}
+
+/// Create a directory only the current user can access. If `path` already
+/// exists, make sure it is a real directory (not a symlink) that is owned by
+/// `uid` and that is not writable by anyone else. Otherwise, another user could
+/// replace the daemon's socket.
+fn ensure_private_dir(path: &Path, uid: u32) -> std::io::Result<()> {
+    match DirBuilder::new().mode(0o700).create(path) {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+
+    // do not follow symlinks
+    let metadata = fs::symlink_metadata(path)?;
+    let problem = if !metadata.is_dir() {
+        "it is not a directory"
+    } else if metadata.uid() != uid {
+        "it is owned by another user"
+    } else if metadata.mode() & 0o022 != 0 {
+        "it is writable by other users"
+    } else {
+        return Ok(());
+    };
+
+    Err(Error::new(
+        ErrorKind::PermissionDenied,
+        format!("Refusing to use runtime directory {path:?} because {problem}"),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs::{Permissions, set_permissions},
+        os::unix::fs::{PermissionsExt, symlink},
+    };
+
+    use super::*;
+
+    fn uid() -> u32 {
+        // SAFETY: getuid() never fails and just returns a u32
+        unsafe { libc::getuid() }
+    }
+
+    #[test]
+    fn private_dir_is_created_and_reused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("runtime");
+        ensure_private_dir(&path, uid()).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o700);
+        ensure_private_dir(&path, uid()).unwrap();
+    }
+
+    #[test]
+    fn private_dir_rejects_other_owner() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("runtime");
+        fs::create_dir(&path).unwrap();
+        assert!(ensure_private_dir(&path, uid() + 1).is_err());
+    }
+
+    #[test]
+    fn private_dir_rejects_writable_by_others() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("runtime");
+        fs::create_dir(&path).unwrap();
+        for mode in [0o777, 0o770, 0o702] {
+            set_permissions(&path, Permissions::from_mode(mode)).unwrap();
+            assert!(ensure_private_dir(&path, uid()).is_err());
+        }
+    }
+
+    #[test]
+    fn private_dir_rejects_symlink_and_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        ensure_private_dir(&target, uid()).unwrap();
+        let link = tmp.path().join("link");
+        symlink(&target, &link).unwrap();
+        assert!(ensure_private_dir(&link, uid()).is_err());
+
+        let file = tmp.path().join("file");
+        fs::write(&file, "").unwrap();
+        assert!(ensure_private_dir(&file, uid()).is_err());
+    }
 }
