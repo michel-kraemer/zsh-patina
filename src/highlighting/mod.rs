@@ -7,7 +7,7 @@ mod syntax;
 
 pub use highlighter::{CallableType, Highlighter, HighlighterBuilder, HighlightingRequest};
 
-use crate::{highlighting::dynamic::DynamicType, theme::Theme};
+use crate::{config::RegexCaptureRef, highlighting::dynamic::DynamicType, theme::Theme};
 
 const ARGUMENTS: &str = "meta.function-call.arguments.shell";
 const DYNAMIC_PATH_DIRECTORY_COMPLETE: &str = "dynamic.path.directory.complete.shell";
@@ -107,8 +107,8 @@ pub enum SpanStyle {
 /// A token with a scope, line and column number, and range in the input command
 /// (byte indices). The line and column numbers are 1-based.
 pub struct Token {
-    /// The scope of the token (e.g. `keyword.control.for.shell`)
-    pub scope: String,
+    /// The context of the token
+    pub context: TokenContext,
 
     /// The line number of the token (1-based)
     pub line: usize,
@@ -118,6 +118,25 @@ pub struct Token {
 
     /// The range of the token in the input command (byte indices)
     pub range: Range<usize>,
+}
+
+#[derive(PartialEq, Eq)]
+pub enum TokenContext {
+    /// The token was produced during static highlighting and this is its scope
+    /// (e.g. `keyword.control.for.shell`)
+    Scope(String),
+
+    /// The token was produced during regex highlighting
+    Regex {
+        /// The regex pattern
+        pattern: String,
+
+        /// The capture group that produced the token
+        capture_group: Option<RegexCaptureRef>,
+
+        /// The resolved style
+        style: StaticStyle,
+    },
 }
 
 /// Lookup a scope in a theme and convert the retrieved style to a

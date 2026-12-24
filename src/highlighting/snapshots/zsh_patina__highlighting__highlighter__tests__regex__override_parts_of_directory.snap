@@ -1,0 +1,11 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"ls directory\")?"
+---
+ls directory
+
+0  2   `ls`    CALLABLE `ls`
+2  3   ` `     meta.function-call.arguments
+3  5   `di`    meta.function-call.arguments + dynamic.path.directory.complete
+5  9   `rect`  meta.regexp + dynamic.path.directory.complete
+9  12  `ory`   meta.function-call.arguments + dynamic.path.directory.complete

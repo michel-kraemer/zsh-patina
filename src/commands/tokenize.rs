@@ -7,9 +7,9 @@ use anyhow::{Context, Result};
 use termcolor::{Color, ColorChoice, ColorSpec, StandardStream, WriteColor};
 
 use crate::{
-    config::Config,
-    highlighting::{HighlighterBuilder, Token},
-    theme::Theme,
+    config::{Config, RegexCaptureRef},
+    highlighting::{HighlighterBuilder, Token, TokenContext},
+    theme::{Style, Theme},
 };
 
 /// Tokenize an input file and print the identified tokens to stdout. If the
@@ -36,7 +36,7 @@ pub fn tokenize(config: &Config, input_file: &Option<String>) -> Result<()> {
     // join consecutive tokens
     let tokens = tokens.into_iter().fold(Vec::<Token>::new(), |mut acc, t| {
         if let Some(last) = acc.last_mut()
-            && last.scope == t.scope
+            && last.context == t.context
             && last.range.end == t.range.start
         {
             last.range.end = t.range.end;
@@ -50,7 +50,9 @@ pub fn tokenize(config: &Config, input_file: &Option<String>) -> Result<()> {
     // print tokens
     let mut stdout = StandardStream::stdout(ColorChoice::Auto);
     for t in tokens {
-        if t.scope == "source.shell.bash" {
+        if let TokenContext::Scope(scope) = &t.context
+            && scope == "source.shell.bash"
+        {
             // don't print the whole command
             continue;
         }
@@ -64,7 +66,24 @@ pub fn tokenize(config: &Config, input_file: &Option<String>) -> Result<()> {
         stdout.set_color(ColorSpec::new().set_fg(Some(Color::Blue)))?;
         write!(stdout, "[{}:{}] ", t.line, t.column)?;
         stdout.set_color(ColorSpec::new().set_fg(Some(Color::Rgb(160, 160, 160))))?;
-        writeln!(stdout, "{}", t.scope)?;
+        match &t.context {
+            TokenContext::Scope(scope) => writeln!(stdout, "{scope}")?,
+            TokenContext::Regex {
+                pattern,
+                capture_group,
+                ..
+            } => match capture_group {
+                Some(cg) => {
+                    write!(stdout, "Capture group ")?;
+                    match cg {
+                        RegexCaptureRef::GroupName(name) => write!(stdout, "`{name}'")?,
+                        RegexCaptureRef::Index(i) => write!(stdout, "{i}")?,
+                    }
+                    writeln!(stdout, " of regex: {pattern}")?;
+                }
+                None => writeln!(stdout, "Regex: {pattern}")?,
+            },
+        }
 
         let mut contents = input[t.range].to_string();
         contents.push('\n');
@@ -75,7 +94,23 @@ pub fn tokenize(config: &Config, input_file: &Option<String>) -> Result<()> {
             let leading_spaces = l.chars().take_while(|c| c.is_whitespace()).count();
             let trailing_spaces = l.chars().rev().take_while(|c| c.is_whitespace()).count();
 
-            let color_spec = if let Some(style) = theme.resolve(&t.scope) {
+            let style = match &t.context {
+                TokenContext::Scope(scope) => theme.resolve(scope),
+                TokenContext::Regex { style, .. } => Some(Style {
+                    foreground: style
+                        .foreground_color
+                        .as_ref()
+                        .and_then(|c| crate::color::Color::try_from(c.as_str()).ok()),
+                    background: style
+                        .background_color
+                        .as_ref()
+                        .and_then(|c| crate::color::Color::try_from(c.as_str()).ok()),
+                    bold: style.bold,
+                    underline: style.underline,
+                }),
+            };
+
+            let color_spec = if let Some(style) = style {
                 let mut color_spec = ColorSpec::new();
                 if let Some(fg) = &style.foreground {
                     color_spec.set_fg(Some(fg.into()));
@@ -127,8 +162,8 @@ pub fn tokenize(config: &Config, input_file: &Option<String>) -> Result<()> {
     let options = textwrap::Options::with_termwidth().initial_indent("      ");
     let note = textwrap::wrap(
         "Dynamic scopes (`dynamic.xxx`) are not applied as they can only be \
-        resolved dynamically during runtime on your shell. Callables (aliases, \
-        builtins, commands, and functions) will therefore show the \
+        resolved during runtime on your shell. Callables (aliases, builtins, \
+        commands, and functions) will therefore show the \
         `variable.function.shell` style instead.",
         &options,
     );

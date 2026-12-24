@@ -3231,6 +3231,7 @@ dependencies = [
  "close_fds",
  "dirs 7.0.0",
  "env_logger",
+ "fancy-regex",
  "figment",
  "insta",
  "libc",
