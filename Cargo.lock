@@ -752,17 +752,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fancy-regex"
-version = "0.22.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1996b6de38a7c9efb92dddfc0f5da1a909aa1bee8a91641da1372caa861157b7"
-dependencies = [
- "bit-set",
- "regex-automata",
- "regex-syntax",
-]
-
-[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2374,7 +2363,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "656b45c05d95a5704399aeef6bd0ddec7b2b3531b7c9e900abbf7c4d2190c925"
 dependencies = [
  "bincode",
- "fancy-regex 0.16.2",
+ "fancy-regex",
  "flate2",
  "fnv",
  "once_cell",
@@ -3275,7 +3264,7 @@ dependencies = [
  "close_fds",
  "dirs 7.0.0",
  "env_logger",
- "fancy-regex 0.22.0",
+ "fancy-regex",
  "figment",
  "insta",
  "libc",
