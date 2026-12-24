@@ -6,11 +6,11 @@ use rustix::fs::{AtFlags, CWD, Timespec, Timestamps, UTIME_NOW, UTIME_OMIT, utim
 use std::{
     borrow::Cow,
     fs::{self, File, OpenOptions, Permissions, TryLockError},
-    io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write, stdout},
+    io::{BufRead, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write, stdout},
     os::{
         fd::AsRawFd,
         unix::{
-            fs::PermissionsExt,
+            fs::{MetadataExt, PermissionsExt},
             net::{UnixListener, UnixStream},
         },
     },
@@ -116,6 +116,9 @@ const WARMUP_COMMAND: &str = concat!(
 /// https://github.com/michel-kraemer/zsh-patina/issues/113
 const RUNTIME_FILE_REFRESH_INTERVAL: Duration = Duration::from_secs(5 * 60 * 60);
 
+/// How often the daemon checks if its socket file still exists
+const SOCKET_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+
 /// Set owner-only access and sticky bit where the operating system allows it
 fn set_runtime_file_permissions(path: &Path) -> Result<()> {
     fs::set_permissions(path, Permissions::from_mode(0o600))
@@ -171,6 +174,37 @@ fn spawn_refresh_access_times_timer(
     });
 
     (thread, sender)
+}
+
+/// Check if the file at `socket_path` is still the socket the daemon has bound
+/// (identified by its device and inode number)
+fn is_own_socket(socket_path: &Path, dev: u64, ino: u64) -> bool {
+    match fs::symlink_metadata(socket_path) {
+        Ok(metadata) => metadata.dev() == dev && metadata.ino() == ino,
+        Err(e) => e.kind() != ErrorKind::NotFound,
+    }
+}
+
+/// Spawn a thread that exits the daemon as soon as its socket file has been
+/// removed or replaced (e.g. because the runtime directory was deleted). No
+/// client can connect to the daemon anymore in this case. Runtime files are
+/// left alone because they might already belong to another daemon.
+fn spawn_socket_watcher(socket_path: PathBuf) -> Result<()> {
+    let metadata = fs::symlink_metadata(&socket_path)
+        .with_context(|| format!("Unable to read metadata of socket {socket_path:?}"))?;
+    let (dev, ino) = (metadata.dev(), metadata.ino());
+
+    thread::spawn(move || {
+        loop {
+            thread::sleep(SOCKET_CHECK_INTERVAL);
+            if !is_own_socket(&socket_path, dev, ino) {
+                log::info!("Socket {socket_path:?} has been removed or replaced. Exiting ...");
+                process::exit(0);
+            }
+        }
+    });
+
+    Ok(())
 }
 
 fn read_pid(pid_file: &mut File) -> Result<u32> {
@@ -1652,6 +1686,8 @@ fn start_daemon_internal(
     let (refresh_access_times_thread, refresh_access_times_sender) =
         spawn_refresh_access_times_timer(lock_file_path.clone(), socket_path.clone());
 
+    spawn_socket_watcher(socket_path.clone())?;
+
     log::info!("Listening for connections on {socket_path:?} ...");
 
     // accept connections
@@ -1844,5 +1880,30 @@ pub fn status_daemon(runtime_dir: &Path) -> Result<()> {
         Ok(())
     } else {
         bail!("Daemon is stopped.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn own_socket_removed_or_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket_path = dir.path().join("daemon.sock");
+        let _listener = UnixListener::bind(&socket_path).unwrap();
+        let metadata = fs::symlink_metadata(&socket_path).unwrap();
+        let (dev, ino) = (metadata.dev(), metadata.ino());
+        assert!(is_own_socket(&socket_path, dev, ino));
+
+        // bind the other socket while the first one still exists so that it
+        // gets a different inode
+        let other_path = dir.path().join("other.sock");
+        let _other = UnixListener::bind(&other_path).unwrap();
+        fs::rename(&other_path, &socket_path).unwrap();
+        assert!(!is_own_socket(&socket_path, dev, ino));
+
+        fs::remove_file(&socket_path).unwrap();
+        assert!(!is_own_socket(&socket_path, dev, ino));
     }
 }
