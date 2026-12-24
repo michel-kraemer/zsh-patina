@@ -2,6 +2,28 @@
 
 _Note: This project follows [Semantic Versioning]._
 
+## [1.13.0] - 2026-12-24
+
+**New features**
+
+- Add possibility to customize highlighting using regular expressions
+- Add support for global aliases (contributed by @taciturnaxolotl 🎉)
+
+**Bug fixes**
+
+- Fix incorrect highlighting of variable assignments after `time` and `nocorrect`
+- Fix how dynamic styles are mixed into static styles. If `bold = false` or `underline = false` are explicitly given, they now overwrite any `true` value from the static style.
+- Fix incorrect highlighting of files starting with digits after redirection (co-authored by @davidsierradz 🥳)
+- Only highlight numeric file descriptor if it's a separate word (co-authored by @davidsierradz 🥳)
+- Validate ownership and permissions of the fallback runtime directory (contributed by @jkreileder 🎈)
+- Validate that daemon query fields are numeric (contributed by @jkreileder 🧠)
+
+**Maintenance**
+
+- Update dependencies
+- Update benchmark results in README
+- Remove `flake.nix` file (contributed by @Lubsch 🎊). zsh-patina is part of nixpkgs and this file is not necessary anymore.
+
 ## [1.12.0] - 2026-11-15
 
 **New features**
@@ -265,6 +287,7 @@ _Note: This project follows [Semantic Versioning]._
 
 _First release._
 
+[1.13.0]: https://github.com/michel-kraemer/zsh-patina/releases/tag/1.13.0
 [1.12.0]: https://github.com/michel-kraemer/zsh-patina/releases/tag/1.12.0
 [1.11.0]: https://github.com/michel-kraemer/zsh-patina/releases/tag/1.11.0
 [1.10.0]: https://github.com/michel-kraemer/zsh-patina/releases/tag/1.10.0
