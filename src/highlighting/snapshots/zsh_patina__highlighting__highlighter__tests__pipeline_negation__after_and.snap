@@ -1,0 +1,10 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"x && ! true\")?"
+---
+x && ! true
+
+0  1   `x`     CALLABLE `x`
+2  4   `&&`    keyword.operator.logical.and
+5  6   `!`     keyword.operator.logical
+7  11  `true`  CALLABLE `true`

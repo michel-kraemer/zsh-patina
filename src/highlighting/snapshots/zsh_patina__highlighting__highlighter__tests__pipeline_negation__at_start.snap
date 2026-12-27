@@ -1,0 +1,13 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"! [ -t 1 ]\")?"
+---
+! [ -t 1 ]
+
+0  1   `!`    keyword.operator.logical
+2  3   `[`    support.function.test.begin
+3  4   ` `    meta.function-call.arguments
+4  5   `-`    punctuation.definition.parameter
+5  6   `t`    variable.parameter.option
+6  9   ` 1 `  meta.function-call.arguments
+9  10  `]`    support.function.test.end
