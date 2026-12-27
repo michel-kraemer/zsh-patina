@@ -2323,6 +2323,41 @@ pub mod tests {
     }
 
     #[test]
+    fn pipeline_negation() -> Result<()> {
+        let cfg = test_cfg()?;
+
+        // see https://github.com/michel-kraemer/zsh-patina/issues/129
+        assert_snapshot!("pipeline_negation__at_start", cfg.highlight("! [ -t 1 ]")?);
+        assert_snapshot!(
+            "pipeline_negation__after_and",
+            cfg.highlight("x && ! true")?
+        );
+        assert_snapshot!("pipeline_negation__after_or", cfg.highlight("x || ! true")?);
+        assert_snapshot!(
+            "pipeline_negation__in_command_substitution",
+            cfg.highlight("echo $(! true)")?
+        );
+        assert_snapshot!(
+            "pipeline_negation__after_while",
+            cfg.highlight("while ! true; do :; done")?
+        );
+        assert_snapshot!(
+            "pipeline_negation__after_until",
+            cfg.highlight("until ! x; do :; done")?
+        );
+        assert_snapshot!(
+            "pipeline_negation__after_time",
+            cfg.highlight("time ! true")?
+        );
+        assert_snapshot!(
+            "pipeline_negation__as_argument",
+            cfg.highlight("echo hi! ! x")?
+        );
+
+        Ok(())
+    }
+
+    #[test]
     fn select() -> Result<()> {
         let cfg = test_cfg()?;
 

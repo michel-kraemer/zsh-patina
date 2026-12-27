@@ -1,0 +1,14 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"while ! true; do :; done\")?"
+---
+while ! true; do :; done
+
+0   5   `while`  keyword.control.while
+6   7   `!`      keyword.operator.logical
+8   12  `true`   CALLABLE `true`
+12  13  `;`      keyword.operator.logical.continue
+14  16  `do`     keyword.control.do
+17  18  `:`      CALLABLE `:`
+18  19  `;`      keyword.operator.logical.continue
+20  24  `done`   keyword.control.done

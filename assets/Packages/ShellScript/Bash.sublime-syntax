@@ -124,10 +124,19 @@ contexts:
     - include: line-continuation
     - include: any-escape
 
+  # `!` negates the pipeline after it. It's a reserved word wherever a
+  # command can start (`! [ -t 1 ]`, `x || ! y`), not only after `if`/`elif`
+  # (and `while`/`until`/`time`, below): elsewhere it was taken for a command
+  # name (a missing one)
+  pipeline-negation:
+    - match: \!(?=\s)
+      scope: keyword.operator.logical.shell
+
   main:
     - include: funcdef
     - include: vardef
     - include: redirection
+    - include: pipeline-negation
     - match: '{{is_command}}'
       push: cmd
 
@@ -145,6 +154,7 @@ contexts:
     - include: funcdef-bt
     - include: vardef
     - include: redirection
+    - include: pipeline-negation
     - match: '{{is_command}}'
       push: cmd-bt
 
@@ -178,15 +188,18 @@ contexts:
         5: keyword.control.end.shell
       set: [cmd-post, cmd-args]
     # minor performance optimization: merge similar patterns
-    - match: \b((while)|(until)|(continue)){{keyword_boundary_end}}
+    - match: \b((while)|(until)){{keyword_boundary_end}}(?:\s*(!)(?=\s))?
       captures:
         2: keyword.control.while.shell
         3: keyword.control.until.shell
-        4: keyword.control.flow.continue.shell
-    - match: \b((time)|(nocorrect)){{keyword_boundary_end}}
+        4: keyword.operator.logical.shell
+    - match: \bcontinue{{keyword_boundary_end}}
+      scope: keyword.control.flow.continue.shell
+    - match: \b((time)|(nocorrect)){{keyword_boundary_end}}(?:\s*(!)(?=\s))?
       captures:
         2: keyword.control.flow.time.shell
         3: keyword.control.flow.nocorrect.shell
+        4: keyword.operator.logical.shell
       set:
         - match: (?=\S)
           pop: true

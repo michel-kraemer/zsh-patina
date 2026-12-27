@@ -1,0 +1,9 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"time ! true\")?"
+---
+time ! true
+
+0  4   `time`  keyword.control.flow.time
+5  6   `!`     keyword.operator.logical
+7  11  `true`  CALLABLE `true`

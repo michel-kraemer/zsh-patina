@@ -1,0 +1,14 @@
+---
+source: src/highlighting/highlighter.rs
+expression: "cfg.highlight(\"until ! x; do :; done\")?"
+---
+until ! x; do :; done
+
+0   5   `until`  keyword.control.until
+6   7   `!`      keyword.operator.logical
+8   9   `x`      CALLABLE `x`
+9   10  `;`      keyword.operator.logical.continue
+11  13  `do`     keyword.control.do
+14  15  `:`      CALLABLE `:`
+15  16  `;`      keyword.operator.logical.continue
+17  21  `done`   keyword.control.done
