@@ -537,6 +537,10 @@ fn handle_connection_v1<R: BufRead, W: Write>(
         }
     }
 
+    if buffer_line_count > 0 && lines.ends_with('\n') {
+        lines.pop();
+    }
+
     log::trace!("{buffer_line_count} buffer lines read.");
 
     // check if the client version matches ours
@@ -1058,6 +1062,10 @@ where
             // no need to store lines that are outside the terminal window
             break;
         }
+    }
+
+    if buffer_line_count > 0 && lines.ends_with('\n') {
+        lines.pop();
     }
 
     log::trace!("{buffer_line_count} buffer lines parsed.");
